@@ -23,7 +23,10 @@
     {
       "binding": "DB",
       "database_name": "koubo-db",
-      "database_id": "1c34ec20-ca6b-4c62-b49b-c690a357292b"
+      "database_id": "1c34ec20-ca6b-4c62-b49b-c690a357292b",
+      // drizzle-kit writes migrations here; wrangler would otherwise look in
+      // ./migrations and report none present.
+      "migrations_dir": "drizzle"
     }
   ],
   "vectorize": [
