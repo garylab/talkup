@@ -22,6 +22,9 @@
     "refresh": "刷新"
   },
   "recording": {
+    "cameraOpening": "正在打开摄像头…",
+    "cameraUnavailable": "无法打开摄像头，请检查相机权限。",
+    "retryCamera": "重试",
     "startVideo": "开始视频",
     "startAudio": "开始音频",
     "start": "开始",
@@ -35,6 +38,12 @@
     "audio": "音频"
   },
   "settings": {
+    "cloudSync": "录音和视频云同步",
+    "sync_wifi": "仅 Wi-Fi",
+    "sync_cellular": "仅移动数据",
+    "sync_automatic": "优先 Wi-Fi，允许移动数据",
+    "networkUnknown": "浏览器无法识别网络类型，自动上传已暂停。选择第三项可允许在当前网络上传。",
+    "waitingNetwork": "等待所选网络",
     "title": "设置",
     "mode": "录制模式",
     "recordingMode": "录制模式",
@@ -69,6 +78,7 @@
     "totalSize": "总大小",
     "items": "条",
     "uploading": "上传中",
+    "retryUpload": "重新上传",
     "notUploaded": "未上传——这条录音没有成功传到服务器"
   },
   "common": {

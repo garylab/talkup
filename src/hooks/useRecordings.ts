@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { api, type CreateRecordingInput } from '@/lib/api';
-import { deleteBlob, saveBlob } from '@/lib/storage';
+import { deleteBlob, getBlob, saveBlob } from '@/lib/storage';
 import type { RecordingDto, RecordingFormat, RecordingType } from '@/types';
+
+import { canUpload, clearPending, markPending, uploadOnSelectedNetwork } from '@/lib/recording-sync';
 
 export interface AddRecordingInput {
   topic: string | null;
@@ -21,6 +23,7 @@ interface UseRecordingsReturn {
   error: string | null;
   /** Ids whose blob is still being pushed to R2. */
   uploadingIds: string[];
+  retryUpload: (id: string) => Promise<void>;
   refresh: () => Promise<void>;
   addRecording: (input: AddRecordingInput) => Promise<RecordingDto>;
   removeRecording: (id: string) => Promise<void>;
@@ -64,10 +67,14 @@ export function useRecordings(
       return;
     }
     void refresh();
+    const synced = () => { void refresh(); };
+    window.addEventListener('recording-synced', synced);
+    return () => window.removeEventListener('recording-synced', synced);
   }, [autoLoad, refresh]);
 
   const addRecording = useCallback(
     async (input: AddRecordingInput): Promise<RecordingDto> => {
+      if (!input.blob.size) throw new Error('The recorder produced an empty file. Please record again.');
       const payload: CreateRecordingInput = {
         topic: input.topic,
         scriptId: input.scriptId ?? null,
@@ -86,26 +93,34 @@ export function useRecordings(
 
       // Local cache write is best-effort — a full disk must not block the
       // upload that is the actual source of truth.
+      let cached = false;
       try {
         await saveBlob(created.id, input.blob);
+        cached = true;
       } catch (err) {
         console.warn('[useRecordings] local blob cache failed:', err);
       }
 
       try {
-        await api.uploadRecordingMedia(created.id, input.blob);
+        if (!canUpload()) {
+          if (!cached) throw new Error('Could not store this recording on the device while waiting to upload.');
+          markPending(created.id);
+          return created;
+        }
+        await uploadOnSelectedNetwork(created.id, input.blob);
         if (!autoLoad) return created;
         // Re-read so mediaUrl/size reflect what actually landed in R2.
         const fresh = await api.listRecordings();
         setRecordings(fresh);
         return fresh.find((r) => r.id === created.id) ?? created;
       } catch (err) {
+        if (cached) markPending(created.id);
         console.error('[useRecordings] upload failed:', err);
         setError(
           err instanceof Error ? err.message : 'Failed to upload recording',
         );
         // The row stays, with mediaUrl null, so the UI can offer a retry.
-        return created;
+        throw err;
       } finally {
         setUploadingIds((prev) => prev.filter((x) => x !== created.id));
       }
@@ -113,8 +128,28 @@ export function useRecordings(
     [autoLoad],
   );
 
+  const retryUpload = useCallback(async (id: string) => {
+    setUploadingIds((prev) => [...prev, id]);
+    try {
+      const blob = await getBlob(id);
+      if (!blob?.size) throw new Error('Open this recording on the device used to record it to retry the upload.');
+      if (!canUpload()) {
+        markPending(id);
+        return;
+      }
+      await uploadOnSelectedNetwork(id, blob);
+      clearPending(id);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to upload recording');
+    } finally {
+      setUploadingIds((prev) => prev.filter((item) => item !== id));
+    }
+  }, [refresh]);
+
   const removeRecording = useCallback(async (id: string) => {
     await api.deleteRecording(id);
+    clearPending(id);
     await deleteBlob(id).catch(() => {});
     setRecordings((prev) => prev.filter((r) => r.id !== id));
   }, []);
@@ -155,6 +190,7 @@ export function useRecordings(
     error,
     uploadingIds,
     refresh,
+    retryUpload,
     addRecording,
     removeRecording,
     clearAllRecordings,

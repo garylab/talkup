@@ -1,5 +1,7 @@
 'use client';
 
+import { useEffect } from 'react';
+import { connection, syncPending } from '@/lib/recording-sync';
 import { RefreshCw } from 'lucide-react';
 import { useServiceWorker } from '@/hooks/useServiceWorker';
 import { useT } from '@/hooks/useT';
@@ -13,6 +15,20 @@ import { BottomNav } from './bottom-nav';
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { isUpdateAvailable, updateServiceWorker } = useServiceWorker();
   const { t } = useT();
+  useEffect(() => {
+    const run = () => { void syncPending().catch(err => console.warn('Recording sync failed', err)); };
+    const events = ['online', 'focus', 'storage', 'recording-sync-change'];
+    events.forEach(event => window.addEventListener(event, run));
+    const network = connection();
+    network?.addEventListener('change', run);
+    const timer = window.setInterval(run, 60000);
+    run();
+    return () => {
+      events.forEach(event => window.removeEventListener(event, run));
+      network?.removeEventListener('change', run);
+      window.clearInterval(timer);
+    };
+  }, []);
 
   return (
     <div className="min-h-dvh flex flex-col">

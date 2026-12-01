@@ -84,28 +84,16 @@ phone. It is safe to re-run after a partial failure.
 ## Local development
 
 ```bash
-cp .dev.vars.example .dev.vars        # Cloudflare bindings' vars
-cp .env.local.example .env.local      # Better Auth vars
+cp .dev.vars.example .dev.vars
 npm install
 npm run cf-typegen                # generates cloudflare-env.d.ts (gitignored)
 npm run db:migrate:local          # apply migrations to the local D1
-npm run dev                       # http://localhost:3000
+npm start                         # builds once, then serves on http://localhost:3000
 ```
 
-### Why two env files
+Restart with `npm start` to build and serve source changes. `npm run dev` uses the same precompiled local server.
 
-They are read through different mechanisms, and mixing them up fails silently
-with `CLIENT_ID_AND_SECRET_REQUIRED`:
-
-| File | Read via | Vars |
-| --- | --- | --- |
-| `.dev.vars` | `getCloudflareContext().env` | `SERPER_API_KEY`, `OPENAI_API_KEY`, `RUNPOD_API_URL`, `RUNPOD_API_KEY` |
-| `.env.local` | `process.env` (Next's loader) | `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
-
-`.dev.vars` does not populate `process.env` under `next dev`, and
-`src/lib/auth.ts` reads its config from `process.env`. In production the
-distinction disappears: everything is a Worker secret (or a `vars` entry) and
-OpenNext exposes them both ways.
+The app reads local API keys and authentication settings from `.dev.vars` through `getCloudflareContext().env`.
 
 Google OAuth redirect URI for local dev:
 
@@ -148,8 +136,6 @@ the migration chain and is harmless.
    npx wrangler secret put GOOGLE_CLIENT_SECRET
    npx wrangler secret put OPENAI_API_KEY
    npx wrangler secret put SERPER_API_KEY
-   npx wrangler secret put RUNPOD_API_URL
-   npx wrangler secret put RUNPOD_API_KEY
    ```
 2. Google Cloud Console → OAuth Client → add the redirect URI:
    ```

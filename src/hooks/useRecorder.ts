@@ -32,9 +32,6 @@ interface UseRecorderReturn {
 function getBestCodec(type: RecordingType): { mimeType: string; format: RecordingFormat } {
   if (type === 'video') {
     // Try MP4/H.264 first (Safari, better iOS compatibility)
-    if (MediaRecorder.isTypeSupported('video/mp4;codecs=avc1')) {
-      return { mimeType: 'video/mp4;codecs=avc1', format: 'mp4' };
-    }
     if (MediaRecorder.isTypeSupported('video/mp4')) {
       return { mimeType: 'video/mp4', format: 'mp4' };
     }
@@ -74,12 +71,10 @@ export function useRecorder({ onDataAvailable, onRecordingComplete }: UseRecorde
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordingStreamRef = useRef<MediaStream | null>(null); // The stream being recorded (don't modify!)
-  const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const startTimeRef = useRef<number>(0);
   const pausedDurationRef = useRef<number>(0);
   const finalDurationRef = useRef<number>(0);
-  const formatRef = useRef<RecordingFormat>('webm');
   const onRecordingCompleteRef = useRef(onRecordingComplete);
   
   // Keep the callback ref updated
@@ -136,7 +131,7 @@ export function useRecorder({ onDataAvailable, onRecordingComplete }: UseRecorde
   const startRecording = useCallback(async (type: RecordingType, audioDeviceId?: string, facingMode?: string) => {
     try {
       setError(null);
-      chunksRef.current = [];
+      const chunks: Blob[] = [];
       setRecordingType(type);
 
       // Use specified microphone or default
@@ -170,7 +165,6 @@ export function useRecorder({ onDataAvailable, onRecordingComplete }: UseRecorde
 
       // Get best codec for this browser (MP4 for Safari, WebM for others)
       const { mimeType, format } = getBestCodec(type);
-      formatRef.current = format;
       setRecordingFormat(format);
 
       const options: MediaRecorderOptions = mimeType ? { mimeType } : {};
@@ -181,18 +175,28 @@ export function useRecorder({ onDataAvailable, onRecordingComplete }: UseRecorde
 
       mediaRecorder.ondataavailable = (event) => {
         if (event.data.size > 0) {
-          chunksRef.current.push(event.data);
+          chunks.push(event.data);
         }
       };
 
       mediaRecorder.onstop = () => {
-        const blob = new Blob(chunksRef.current, { type: finalMimeType });
+        const blob = new Blob(chunks, { type: finalMimeType });
+        stream.getTracks().forEach(track => track.stop());
+        if (mediaStreamRef.current !== stream) mediaStreamRef.current?.getTracks().forEach(track => track.stop());
+        recordingStreamRef.current = null;
+        setMediaStream(null);
+        setState('stopped');
+        stopTimer();
+        if (!blob.size) {
+          setError('The camera returned an empty recording. Please record again.');
+          return;
+        }
         setRecordedBlob(blob);
         const url = URL.createObjectURL(blob);
         setRecordedUrl(url);
         onDataAvailable?.(blob);
         // Auto-save callback with format info
-        onRecordingCompleteRef.current?.(blob, url, finalDurationRef.current, formatRef.current);
+        onRecordingCompleteRef.current?.(blob, url, finalDurationRef.current, format);
       };
 
       mediaRecorder.start(1000); // Collect data every second
@@ -204,7 +208,7 @@ export function useRecorder({ onDataAvailable, onRecordingComplete }: UseRecorde
       setError(message);
       console.error('Recording error:', err);
     }
-  }, [onDataAvailable, startTimer]);
+  }, [onDataAvailable, startTimer, stopTimer]);
 
   // Switch camera (front/back) while recording
   // This creates a NEW preview stream without affecting the recording stream.
@@ -263,24 +267,15 @@ export function useRecorder({ onDataAvailable, onRecordingComplete }: UseRecorde
   }, [state, startTimer]);
 
   const stopRecording = useCallback(() => {
-    if (mediaRecorderRef.current && (state === 'recording' || state === 'paused')) {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive' && (state === 'recording' || state === 'paused')) {
       // Capture final duration before stopping
       finalDurationRef.current = duration;
       mediaRecorderRef.current.stop();
       
-      // Stop the recording stream
-      recordingStreamRef.current?.getTracks().forEach(track => track.stop());
-      recordingStreamRef.current = null;
-      
-      // Stop preview stream if different from recording stream
-      if (mediaStream && mediaStream !== recordingStreamRef.current) {
-        mediaStream.getTracks().forEach(track => track.stop());
-      }
-      
-      setState('stopped');
+      // Keep the camera and microphone alive until the final data event.
       stopTimer();
     }
-  }, [state, mediaStream, stopTimer, duration]);
+  }, [state, stopTimer, duration]);
 
   const resetRecording = useCallback(() => {
     // Stop preview stream
@@ -303,7 +298,6 @@ export function useRecorder({ onDataAvailable, onRecordingComplete }: UseRecorde
     setError(null);
     setRecordingType(null);
     setRecordingFormat(null);
-    chunksRef.current = [];
     pausedDurationRef.current = 0;
   }, [mediaStream, recordedUrl]);
 

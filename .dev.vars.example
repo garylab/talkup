@@ -1,19 +1,11 @@
-# Cloudflare bindings' vars, read via getCloudflareContext().env.
-# Copy to .dev.vars (gitignored). In production these are Worker secrets.
-#
-# NOTE: the Better Auth vars do NOT belong here — see .env.local.example.
-# src/lib/auth.ts reads them through process.env, which .dev.vars does not
-# populate in `next dev`.
-
-# News panel: Serper (Google News search + page scrape)
+# Copy to .dev.vars for local development.
 SERPER_API_KEY=
-
-# OpenAI: news summarisation, speech feedback, script rewriting/titles
 OPENAI_API_KEY=
-# Optional model overrides for the script-writing features
+BETTER_AUTH_URL=http://localhost:3000
+BETTER_AUTH_SECRET=
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+
+# Optional script-writing model overrides
 # OPENAI_CHAT_MODEL=gpt-5-mini
 # OPENAI_TITLE_MODEL=gpt-5-mini
-
-# RunPod Whisper: recording transcription
-RUNPOD_API_URL=
-RUNPOD_API_KEY=

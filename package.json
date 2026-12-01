@@ -3,9 +3,10 @@
   "version": "0.2.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "npm start",
     "build": "next build",
-    "start": "next start",
+    "prestart": "opennextjs-cloudflare build",
+    "start": "opennextjs-cloudflare preview --ip 127.0.0.1 --port 3000 --live-reload=false",
     "lint": "next lint",
     "type-check": "tsc --noEmit",
     "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",

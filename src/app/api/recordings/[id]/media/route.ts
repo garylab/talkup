@@ -38,9 +38,16 @@ export async function PUT(
       row.mimeType ||
       mimeFor(row.mediaType, row.format);
 
-    const object = await mediaBucket().put(key, req.body, {
-      httpMetadata: { contentType },
-    });
+    const size = Number(req.headers.get("content-length") ?? row.sizeBytes);
+    if (!Number.isSafeInteger(size) || size <= 0) {
+      return Response.json({ error: "Missing or invalid media size" }, { status: 400 });
+    }
+    // Next wraps the incoming body, losing the length information R2 needs.
+    const stream = new FixedLengthStream(size);
+    const [object] = await Promise.all([
+      mediaBucket().put(key, stream.readable, { httpMetadata: { contentType } }),
+      req.body.pipeTo(stream.writable),
+    ]);
 
     const db = getDb();
     const [updated] = await db

@@ -80,9 +80,10 @@ class TalkUpApi {
   }
 
   /** Step 2: stream the blob itself into R2. */
-  async uploadRecordingMedia(id: string, blob: Blob): Promise<void> {
+  async uploadRecordingMedia(id: string, blob: Blob, signal?: AbortSignal): Promise<void> {
     const response = await fetch(`/api/recordings/${id}/media`, {
       method: 'PUT',
+      signal,
       headers: { 'Content-Type': blob.type || 'application/octet-stream' },
       body: blob,
     });

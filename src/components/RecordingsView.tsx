@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useEffect, useMemo } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import {
   ChevronLeft,
   ChevronRight,
@@ -17,15 +18,18 @@ import {
   CloudOff,
   FileText,
 } from 'lucide-react';
+import { canUpload } from '@/lib/recording-sync';
 import { getBlobUrl } from '@/lib/storage';
 import { cn, formatDuration, formatDate, formatFileSize } from '@/lib/utils';
-import { AnalysisPanel } from './AnalysisPanel';
 import type { RecordingAnalysis, RecordingDto } from '@/types';
+
+const AnalysisPanel = dynamic(() => import('./AnalysisPanel').then((m) => m.AnalysisPanel));
 
 interface RecordingsViewProps {
   recordings: RecordingDto[];
   /** Ids whose blob is still uploading to R2. */
   uploadingIds?: string[];
+  onRetryUpload: (id: string) => Promise<void>;
   onRemove: (id: string) => void;
   onClearAll: () => void;
   /** Runs the server-side transcribe + analyse pipeline and returns the row. */
@@ -54,6 +58,7 @@ function toRecordingAnalysis(r: RecordingDto): RecordingAnalysis | null {
 export function RecordingsView({
   recordings,
   uploadingIds = [],
+  onRetryUpload,
   onRemove,
   onClearAll,
   onAnalyze,
@@ -355,12 +360,17 @@ export function RecordingsView({
                     </span>
                   ) : (
                     !recording.mediaUrl && (
-                      <span
-                        className="px-2 text-zinc-600"
+                      <button
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void onRetryUpload(recording.id);
+                        }}
+                        className="flex items-center gap-1 px-2 text-xs text-sky-400"
                         title={t('recordings.notUploaded')}
                       >
                         <CloudOff className="w-4 h-4" />
-                      </span>
+                        {t(canUpload() ? 'recordings.retryUpload' : 'settings.waitingNetwork')}
+                      </button>
                     )
                   )}
 

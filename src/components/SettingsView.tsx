@@ -1,10 +1,13 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { Globe, ChevronRight, Check, Info, Download, Newspaper } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Locale, locales, localeNames, localeFlags } from '@/i18n';
 import { useSettings } from '@/hooks/useSettings';
 import { useLocale } from '@/hooks/useLocale';
+
+import { connection, setSyncMode, syncMode, syncModes, type SyncMode } from '@/lib/recording-sync';
 
 interface SettingsViewProps {
   locale: Locale;
@@ -19,7 +22,25 @@ export function SettingsView({ locale, isInstallable, isInstalled, onInstall, t 
   const { locale: storedLocale, setLocale } = useLocale(locale);
   
   // Check if iOS Safari (for manual install instructions)
-  const isIOS = typeof navigator !== 'undefined' && /iPad|iPhone|iPod/.test(navigator.userAgent);
+  const [isIOS, setIsIOS] = useState(false);
+  useEffect(() => {
+    setIsIOS(/iPad|iPhone|iPod/.test(navigator.userAgent));
+  }, []);
+  const [network, setNetwork] = useState<SyncMode>('automatic');
+  const [networkKnown, setNetworkKnown] = useState(false);
+  useEffect(() => {
+    const update = () => {
+      setNetwork(syncMode());
+      setNetworkKnown(['wifi', 'cellular', 'ethernet'].includes(connection()?.type ?? ''));
+    };
+    update();
+    window.addEventListener('storage', update);
+    connection()?.addEventListener('change', update);
+    return () => {
+      window.removeEventListener('storage', update);
+      connection()?.removeEventListener('change', update);
+    };
+  }, []);
   const isInBrowser = !isInstalled;
 
   const handleLanguageChange = (newLocale: Locale) => {
@@ -37,6 +58,22 @@ export function SettingsView({ locale, isInstallable, isInstalled, onInstall, t 
   return (
     <div className="pb-4">
       <h2 className="text-lg font-semibold mb-4">{t('nav.settings')}</h2>
+
+      <fieldset className="mb-6">
+        <legend className="section-title mb-3">{t('settings.cloudSync')}</legend>
+        <div className="surface px-4">
+          {syncModes.map(mode => (
+            <label key={mode} className="flex items-center gap-3 py-3">
+              <input type="radio" name="cloud-sync" checked={network === mode}
+                onChange={() => { setSyncMode(mode); setNetwork(mode); }} />
+              {t('settings.sync_' + mode)}
+            </label>
+          ))}
+        </div>
+        {network !== 'automatic' && !networkKnown && (
+          <p className="mt-2 text-xs text-zinc-400">{t('settings.networkUnknown')}</p>
+        )}
+      </fieldset>
 
       {/* News Count Section */}
       <div className="mb-6">

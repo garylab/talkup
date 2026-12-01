@@ -65,6 +65,8 @@ export function RecordingStudio({
   const [useFrontCamera, setUseFrontCamera] = useState(true);
   const [cameraCount, setCameraCount] = useState(0);
   const [previewStream, setPreviewStream] = useState<MediaStream | null>(null);
+  const [previewError, setPreviewError] = useState(false);
+  const [previewAttempt, setPreviewAttempt] = useState(0);
   const [audioDevices, setAudioDevices] = useState<AudioDevice[]>([]);
   const [selectedMicId, setSelectedMicId] = useState<string>('');
   const [showMicDropdown, setShowMicDropdown] = useState(false);
@@ -76,13 +78,6 @@ export function RecordingStudio({
   
   // Wake lock to keep screen on while recording
   const { request: requestWakeLock, release: releaseWakeLock } = useWakeLock();
-
-  // Set media stream on video elements
-  useEffect(() => {
-    if (mediaStream && recordingType === 'video' && videoRef.current) {
-      videoRef.current.srcObject = mediaStream;
-    }
-  }, [mediaStream, recordingType]);
 
   // Keep screen on while recording
   useEffect(() => {
@@ -134,63 +129,45 @@ export function RecordingStudio({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Start/stop preview stream when video mode is selected in idle state
   useEffect(() => {
-    let isMounted = true;
-    
-    const startPreview = async () => {
-      if (state !== 'idle' || recordMode !== 'video') {
-        if (previewStream) {
-          previewStream.getTracks().forEach(track => track.stop());
-          setPreviewStream(null);
-        }
-        return;
-      }
-      
-      if (previewStream) return;
-      
+    setPreviewStream(null);
+    setPreviewError(false);
+    if (state !== 'idle' || recordMode !== 'video') return;
+
+    let cancelled = false;
+    let ownedStream: MediaStream | undefined;
+    async function openCamera() {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: useFrontCamera ? 'user' : 'environment',
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-          },
+          video: { facingMode: useFrontCamera ? 'user' : 'environment',
+            width: { ideal: 1280 }, height: { ideal: 720 } },
           audio: false,
         });
-        
-        if (isMounted && state === 'idle' && recordMode === 'video') {
-          setPreviewStream(stream);
-        } else {
+        if (cancelled) {
           stream.getTracks().forEach(track => track.stop());
+          return;
         }
-      } catch (err) {
-        console.log('[RecordingStudio] Could not start preview:', err);
+        ownedStream = stream;
+        setPreviewStream(stream);
+      } catch {
+        if (!cancelled) setPreviewError(true);
       }
-    };
-    
-    startPreview();
-    
+    }
+    void openCamera();
     return () => {
-      isMounted = false;
+      cancelled = true;
+      ownedStream?.getTracks().forEach(track => track.stop());
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state, recordMode, useFrontCamera]);
+  }, [state, recordMode, useFrontCamera, previewAttempt]);
 
-  // Stop preview when recording starts
+  const viewMode = state === 'idle' ? recordMode : recordingType;
+  const liveStream = state === 'idle' ? previewStream : mediaStream;
   useEffect(() => {
-    if (state !== 'idle' && previewStream) {
-      previewStream.getTracks().forEach(track => track.stop());
-      setPreviewStream(null);
-    }
-  }, [state, previewStream]);
-
-  // Set preview stream on video element
-  useEffect(() => {
-    if (previewStream && videoRef.current && state === 'idle') {
-      videoRef.current.srcObject = previewStream;
-    }
-  }, [previewStream, state]);
+    const video = videoRef.current;
+    if (!video || !liveStream) return;
+    video.srcObject = liveStream;
+    return () => { video.srcObject = null; };
+  }, [liveStream, viewMode]);
 
   const isRecording = state === 'recording';
   const isPaused = state === 'paused';
@@ -236,6 +213,10 @@ export function RecordingStudio({
   };
 
   const handleStart = () => {
+    if (previewStream) {
+      previewStream.getTracks().forEach(track => track.stop());
+      setPreviewStream(null);
+    }
     onStart(recordMode, selectedMicId || undefined, useFrontCamera ? 'user' : 'environment');
   };
 
@@ -257,8 +238,7 @@ export function RecordingStudio({
       <div className="relative h-full bg-black overflow-hidden">
         {/* Main viewfinder area - full height */}
         <div className="absolute inset-0 flex items-center justify-center">
-          {/* Video preview - idle with preview stream */}
-          {isIdle && recordMode === 'video' && previewStream && (
+          {viewMode === 'video' && !isStopped && (
             <video
               ref={videoRef}
               autoPlay
@@ -269,20 +249,18 @@ export function RecordingStudio({
             />
           )}
 
-          {/* Video during recording */}
-          {!isIdle && recordingType === 'video' && mediaStream && !isStopped && (
-            <video
-              ref={videoRef}
-              autoPlay
-              muted
-              playsInline
-              className="absolute inset-0 w-full h-full object-cover"
-              style={{ transform: useFrontCamera ? 'scaleX(-1)' : 'none' }}
-            />
+          {isIdle && viewMode === 'video' && !liveStream && (
+            <div role="status" className="absolute top-16 z-30 rounded-lg bg-black/70 px-4 py-2 text-center text-sm">
+              {t(previewError ? 'recording.cameraUnavailable' : 'recording.cameraOpening')}
+              {previewError && (
+                <button className="ml-2 underline" onClick={() => setPreviewAttempt(n => n + 1)}>
+                  {t('recording.retryCamera')}
+                </button>
+              )}
+            </div>
           )}
 
-          {/* Audio mode background */}
-          {(recordMode === 'audio' || recordingType === 'audio') && !isStopped && (
+          {viewMode === 'audio' && !isStopped && (
             <div className="absolute inset-0 bg-gradient-to-b from-zinc-900 to-black" />
           )}
 

@@ -22,6 +22,9 @@
     "refresh": "Refresh"
   },
   "recording": {
+    "cameraOpening": "Opening camera…",
+    "cameraUnavailable": "Camera unavailable. Check camera access.",
+    "retryCamera": "Retry",
     "startVideo": "Start Video",
     "startAudio": "Start Audio",
     "start": "Start",
@@ -35,6 +38,12 @@
     "audio": "Audio"
   },
   "settings": {
+    "cloudSync": "Recording uploads",
+    "sync_wifi": "Wi-Fi only",
+    "sync_cellular": "Mobile data only",
+    "sync_automatic": "Wi-Fi preferred, mobile data allowed",
+    "networkUnknown": "This browser cannot identify the network. Automatic uploads will wait. Choose the last option to allow uploads on any connection.",
+    "waitingNetwork": "Waiting for the selected network",
     "title": "Settings",
     "mode": "Recording Mode",
     "recordingMode": "Recording Mode",
@@ -69,6 +78,7 @@
     "totalSize": "Size",
     "items": "items",
     "uploading": "Uploading",
+    "retryUpload": "Retry upload",
     "notUploaded": "Not uploaded — the audio for this recording never reached the server"
   },
   "common": {

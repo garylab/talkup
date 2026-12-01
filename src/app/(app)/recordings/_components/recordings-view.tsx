@@ -14,6 +14,7 @@ export function RecordingsPageView() {
     error,
     uploadingIds,
     addRecording,
+    retryUpload,
     removeRecording,
     clearAllRecordings,
     analyzeRecording,
@@ -79,6 +80,7 @@ export function RecordingsPageView() {
         <RecordingsView
           recordings={recordings}
           uploadingIds={uploadingIds}
+          onRetryUpload={retryUpload}
           onRemove={removeRecording}
           onClearAll={clearAllRecordings}
           onAnalyze={analyzeRecording}
