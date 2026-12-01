@@ -1,5 +1,9 @@
-import { HomePage } from '@/components/HomePage';
+import { redirect } from "next/navigation";
+import { getServerSession } from "@/lib/session";
 
-export default function Page() {
-  return <HomePage locale="en" />;
+export const dynamic = "force-dynamic";
+
+export default async function Page() {
+  const session = await getServerSession();
+  redirect(session ? "/daily" : "/login");
 }

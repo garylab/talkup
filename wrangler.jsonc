@@ -1,0 +1,60 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "talkup",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-05-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "binding": "ASSETS",
+    "directory": ".open-next/assets"
+  },
+  "observability": {
+    "enabled": true
+  },
+  "vars": {
+    "BETTER_AUTH_URL": "https://talkup.garymeng.com"
+  },
+  "routes": [{ "pattern": "talkup.garymeng.com", "custom_domain": true }],
+
+  // koubo's users/collections/scripts were migrated into this database with
+  // their ids preserved, so the Vectorize entries below still line up.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "talkup",
+      "database_id": "f39eb1f5-653d-4c0f-9a3e-9c5175ce9bb9",
+      // drizzle-kit writes migrations here; wrangler would otherwise look in
+      // ./migrations and report none present.
+      "migrations_dir": "drizzle"
+    }
+  ],
+  // Still koubo's index: script embeddings are keyed by script id, and the
+  // migration preserved ids, so every existing vector remains valid.
+  "vectorize": [
+    {
+      "binding": "VECTORIZE",
+      "index_name": "koubo-vec",
+      "remote": true
+    }
+  ],
+  "ai": {
+    "binding": "AI",
+    "remote": true
+  },
+
+  // Recording audio/video blobs.
+  "r2_buckets": [
+    {
+      "binding": "MEDIA",
+      "bucket_name": "talkup"
+    }
+  ],
+
+  // Existing talkup KV, used to cache /api/news responses for a day.
+  "kv_namespaces": [
+    {
+      "binding": "TALKUP_CACHE",
+      "id": "6a73447c687d464a91b48d01f5678979"
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 export type RecordingType = 'video' | 'audio';
+export type RecordingFormat = 'mp4' | 'webm';
 
 export interface Topic {
   id: string;
@@ -43,11 +44,55 @@ export interface SpeechAnalysis {
   durationSeconds: number;
 }
 
+export type AnalysisStatus =
+  | 'none'
+  | 'pending'
+  | 'extracting'
+  | 'transcribing'
+  | 'analyzing'
+  | 'complete'
+  | 'error';
+
 export interface RecordingAnalysis {
   id: string; // same as recording id
   transcript: Transcript;
   analysis: SpeechAnalysis;
   createdAt: string;
-  status: 'pending' | 'extracting' | 'transcribing' | 'analyzing' | 'complete' | 'error';
+  status: AnalysisStatus;
   error?: string;
+}
+
+// === News ===
+
+export interface NewsItem {
+  title: string;
+  source: string;
+  date: string;
+  summary: string;
+  url: string;
+}
+
+// === Recordings (server-backed) ===
+
+/**
+ * A recording as the API returns it. Metadata comes from D1; the blob itself
+ * is streamed from R2 via `mediaUrl`.
+ */
+export interface RecordingDto {
+  id: string;
+  scriptId: number | null;
+  scriptTitle: string | null;
+  topic: string | null;
+  locale: string;
+  type: RecordingType;
+  format: RecordingFormat;
+  duration: number;
+  size: number;
+  /** Null while the blob upload is still in flight or failed. */
+  mediaUrl: string | null;
+  analysisStatus: AnalysisStatus;
+  analysisError: string | null;
+  transcript: Transcript | null;
+  analysis: SpeechAnalysis | null;
+  createdAt: string;
 }

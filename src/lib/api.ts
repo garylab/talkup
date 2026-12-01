@@ -1,12 +1,14 @@
-import type { Topic, Transcript, SpeechAnalysis } from '@/types';
+import type {
+  NewsItem,
+  RecordingDto,
+  RecordingFormat,
+  RecordingType,
+  SpeechAnalysis,
+  Topic,
+  Transcript,
+} from '@/types';
 
-export interface NewsItem {
-  title: string;
-  source: string;
-  date: string;
-  summary: string;
-  url: string;
-}
+export type { NewsItem };
 
 export interface NewsResponse {
   news: NewsItem[];
@@ -20,105 +22,131 @@ export interface TranscribeResponse {
   error?: string;
 }
 
-// Get API base URL dynamically
-function getApiBaseUrl(): string {
-  if (typeof window === 'undefined') {
-    // Server-side: use relative URL
-    return '';
-  }
-  
-  // Client-side: check if we're on localhost
-  if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
-    // Local development - use wrangler dev server
-    return 'http://localhost:8787';
-  }
-  
-  // Production - use same origin
-  return window.location.origin;
+export interface CreateRecordingInput {
+  topic: string | null;
+  scriptId?: number | null;
+  locale: string;
+  type: RecordingType;
+  format: RecordingFormat;
+  duration: number;
+  size: number;
+  mimeType?: string;
 }
 
-class LocalApi {
-  // Get a random topic from provided topics array
+async function parseError(response: Response, fallback: string): Promise<never> {
+  const body = (await response.json().catch(() => ({}))) as { error?: string };
+  throw new Error(body.error || `${fallback} (${response.status})`);
+}
+
+// The API lives in the same Next app now, so every path is same-origin —
+// no more hopping to a separate wrangler dev server on :8787.
+class TalkUpApi {
+  /** Pick a random topic from the supplied list. Purely local. */
   async getRandomTopic(topics: string[]): Promise<Topic> {
-    // Simulate slight delay
-    await new Promise(resolve => setTimeout(resolve, 50));
     const randomIndex = Math.floor(Math.random() * topics.length);
-    return {
-      id: String(randomIndex),
-      title: topics[randomIndex],
-    };
+    return { id: String(randomIndex), title: topics[randomIndex] };
   }
 
-  // Get news for a topic
-  async getNews(topic: string, language: string, count: number = 5): Promise<NewsResponse> {
+  async getNews(topic: string, language: string, count = 5): Promise<NewsResponse> {
     try {
-      const baseUrl = getApiBaseUrl();
       const response = await fetch(
-        `${baseUrl}/api/news?topic=${encodeURIComponent(topic)}&lang=${language}&count=${count}`,
-        { 
-          method: 'GET',
-          headers: { 'Content-Type': 'application/json' },
-        }
+        `/api/news?topic=${encodeURIComponent(topic)}&lang=${language}&count=${count}`,
       );
-
-      if (!response.ok) {
-        throw new Error(`API error: ${response.status}`);
-      }
-
-      return await response.json();
+      if (!response.ok) throw new Error(`API error: ${response.status}`);
+      return (await response.json()) as NewsResponse;
     } catch (error) {
       console.error('Failed to fetch news:', error);
       return { news: [], error: 'Failed to fetch news' };
     }
   }
 
-  // Transcribe and analyze audio/video recording
+  // ===== Recordings (D1 metadata + R2 blobs) =====
+
+  async listRecordings(): Promise<RecordingDto[]> {
+    const response = await fetch('/api/recordings');
+    if (!response.ok) await parseError(response, 'Failed to load recordings');
+    return (await response.json()) as RecordingDto[];
+  }
+
+  /** Step 1 of saving a take: create the metadata row. */
+  async createRecording(input: CreateRecordingInput): Promise<RecordingDto> {
+    const response = await fetch('/api/recordings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    if (!response.ok) await parseError(response, 'Failed to create recording');
+    return (await response.json()) as RecordingDto;
+  }
+
+  /** Step 2: stream the blob itself into R2. */
+  async uploadRecordingMedia(id: string, blob: Blob): Promise<void> {
+    const response = await fetch(`/api/recordings/${id}/media`, {
+      method: 'PUT',
+      headers: { 'Content-Type': blob.type || 'application/octet-stream' },
+      body: blob,
+    });
+    if (!response.ok) await parseError(response, 'Failed to upload recording');
+  }
+
+  async updateRecording(
+    id: string,
+    patch: { topic?: string | null; scriptId?: number | null },
+  ): Promise<RecordingDto> {
+    const response = await fetch(`/api/recordings/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    if (!response.ok) await parseError(response, 'Failed to update recording');
+    return (await response.json()) as RecordingDto;
+  }
+
+  async deleteRecording(id: string): Promise<void> {
+    const response = await fetch(`/api/recordings/${id}`, { method: 'DELETE' });
+    if (!response.ok && response.status !== 404) {
+      await parseError(response, 'Failed to delete recording');
+    }
+  }
+
+  /** Transcribe + analyse server-side from the R2 object; result is persisted. */
+  async analyzeRecording(id: string): Promise<RecordingDto> {
+    const response = await fetch(`/api/recordings/${id}/analyze`, {
+      method: 'POST',
+    });
+    if (!response.ok) await parseError(response, 'Failed to analyze recording');
+    return (await response.json()) as RecordingDto;
+  }
+
+  /** Stateless analysis of a blob that isn't a saved recording. */
   async transcribeAndAnalyze(
     mediaBlob: Blob,
     topic: string | null,
-    language: string
+    language: string,
   ): Promise<TranscribeResponse> {
-    try {
-      const baseUrl = getApiBaseUrl();
-      const formData = new FormData();
-      
-      // Determine file extension based on MIME type
-      const mimeType = mediaBlob.type || 'audio/webm';
-      let extension = 'webm';
-      if (mimeType.includes('mp4')) extension = 'mp4';
-      else if (mimeType.includes('m4a')) extension = 'm4a';
-      else if (mimeType.includes('wav')) extension = 'wav';
-      else if (mimeType.includes('mp3') || mimeType.includes('mpeg')) extension = 'mp3';
-      
-      const filename = mimeType.startsWith('video/') ? `video.${extension}` : `audio.${extension}`;
-      
-      console.log(`[API] Sending to transcribe:`);
-      console.log(`  - Blob size: ${(mediaBlob.size / 1024 / 1024).toFixed(2)}MB`);
-      console.log(`  - Blob type: ${mediaBlob.type || '(empty)'}`);
-      console.log(`  - Using filename: ${filename}`);
-      console.log(`  - Topic: ${topic || '(none)'}`);
-      console.log(`  - Language: ${language}`);
-      
-      formData.append('audio', mediaBlob, filename);
-      if (topic) formData.append('topic', topic);
-      formData.append('language', language);
+    const mimeType = mediaBlob.type || 'audio/webm';
+    let extension = 'webm';
+    if (mimeType.includes('mp4')) extension = 'mp4';
+    else if (mimeType.includes('m4a')) extension = 'm4a';
+    else if (mimeType.includes('wav')) extension = 'wav';
+    else if (mimeType.includes('mp3') || mimeType.includes('mpeg')) extension = 'mp3';
 
-      const response = await fetch(`${baseUrl}/api/transcribe`, {
-        method: 'POST',
-        body: formData,
-      });
+    const filename = mimeType.startsWith('video/')
+      ? `video.${extension}`
+      : `audio.${extension}`;
 
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error((errorData as { error?: string }).error || `API error: ${response.status}`);
-      }
+    const formData = new FormData();
+    formData.append('audio', mediaBlob, filename);
+    if (topic) formData.append('topic', topic);
+    formData.append('language', language);
 
-      return await response.json();
-    } catch (error) {
-      console.error('Failed to transcribe:', error);
-      throw error;
-    }
+    const response = await fetch('/api/transcribe', {
+      method: 'POST',
+      body: formData,
+    });
+    if (!response.ok) await parseError(response, 'Failed to transcribe');
+    return (await response.json()) as TranscribeResponse;
   }
 }
 
-export const api = new LocalApi();
+export const api = new TalkUpApi();
