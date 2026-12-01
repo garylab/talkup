@@ -97,25 +97,35 @@ Google OAuth redirect URI for local dev:
 http://localhost:3000/api/auth/callback/google
 ```
 
-## Deploying
+## Resources and the koubo migration
 
-The D1 database and Vectorize index are **reused from the koubo Worker**, so
-existing scripts and collections survived the merge. The database is still
-named `koubo-db`; rename it in the dashboard later if you want, and update the
-`db:migrate:*` scripts to match.
+| Binding | Resource | Notes |
+| --- | --- | --- |
+| `DB` | D1 `talkup` | koubo's data was migrated in, ids preserved |
+| `MEDIA` | R2 `talkup` | recording blobs; koubo had no bucket, nothing to migrate |
+| `VECTORIZE` | Vectorize `koubo-vec` | still koubo's index — see below |
+| `AI` | Workers AI | embeddings (`@cf/baai/bge-m3`) |
+| `TALKUP_CACHE` | KV | news cache, carried over from TalkUp |
+
+koubo's `koubo-db` was migrated into the new `talkup` D1 (1 user, 1 account,
+7 sessions, 1 collection, 32 scripts) with **primary keys preserved**, so the
+existing `koubo-vec` entries — which are keyed by script id — remain valid and
+did not need reindexing. That is why the Vectorize binding still points at
+`koubo-vec`.
+
+`koubo-db` was left untouched as a fallback. Once you're happy with the new
+database, it can be deleted.
+
+The migration only moved tables that exist in both schemas; the new
+`recording` table starts empty. `_script_map` (an empty leftover that
+migration 0004 deliberately keeps for Vectorize reindexing) comes along with
+the migration chain and is harmless.
+
+## Deploying
 
 ### One-time setup
 
-1. Create the R2 bucket for recordings:
-   ```bash
-   npx wrangler r2 bucket create talkup-media
-   ```
-2. Apply migrations to the remote database (adds the `recording` table;
-   existing koubo tables are untouched):
-   ```bash
-   npm run db:migrate:remote
-   ```
-3. Bind secrets (CF Workers Builds does not read `.dev.vars`):
+1. Bind secrets (CF Workers Builds does not read `.dev.vars`):
    ```bash
    npx wrangler secret put BETTER_AUTH_SECRET
    npx wrangler secret put GOOGLE_CLIENT_ID
@@ -125,11 +135,11 @@ named `koubo-db`; rename it in the dashboard later if you want, and update the
    npx wrangler secret put RUNPOD_API_URL
    npx wrangler secret put RUNPOD_API_KEY
    ```
-4. Google Cloud Console → OAuth Client → add the redirect URI:
+2. Google Cloud Console → OAuth Client → add the redirect URI:
    ```
    https://talkup.garymeng.com/api/auth/callback/google
    ```
-5. Bind the custom domain: Workers → talkup → Settings → Domains & Routes →
+3. Bind the custom domain: Workers → talkup → Settings → Domains & Routes →
    add `talkup.garymeng.com` (already declared in `wrangler.jsonc`).
 
 ### Deploy
