@@ -54,3 +54,8 @@ recordings/*
 # package-lock.json
 # uv.lock
 
+
+# OpenNext / Cloudflare
+.open-next/
+cloudflare-env.d.ts
+tsconfig.tsbuildinfo

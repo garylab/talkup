@@ -1,0 +1,57 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "talkup",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-05-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "binding": "ASSETS",
+    "directory": ".open-next/assets"
+  },
+  "observability": {
+    "enabled": true
+  },
+  "vars": {
+    "BETTER_AUTH_URL": "https://talkup.garymeng.com"
+  },
+  "routes": [{ "pattern": "talkup.garymeng.com", "custom_domain": true }],
+
+  // Reused from the koubo Worker so existing scripts/collections survive the
+  // merge. The database is still named koubo-db; rename in the CF dashboard
+  // later if you want, and update the db:migrate:* scripts to match.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "koubo-db",
+      "database_id": "1c34ec20-ca6b-4c62-b49b-c690a357292b"
+    }
+  ],
+  "vectorize": [
+    {
+      "binding": "VECTORIZE",
+      "index_name": "koubo-vec",
+      "remote": true
+    }
+  ],
+  "ai": {
+    "binding": "AI",
+    "remote": true
+  },
+
+  // Recording audio/video blobs. Create with:
+  //   npx wrangler r2 bucket create talkup-media
+  "r2_buckets": [
+    {
+      "binding": "MEDIA",
+      "bucket_name": "talkup-media"
+    }
+  ],
+
+  // Existing talkup KV, used to cache /api/news responses for a day.
+  "kv_namespaces": [
+    {
+      "binding": "TALKUP_CACHE",
+      "id": "6a73447c687d464a91b48d01f5678979"
+    }
+  ]
+}

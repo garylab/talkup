@@ -7,7 +7,10 @@
     "home": "首页",
     "practice": "练习",
     "recordings": "录音",
-    "settings": "设置"
+    "settings": "设置",
+    "record": "录制",
+    "scripts": "稿件",
+    "me": "我的"
   },
   "topic": {
     "question": "选个话题，开始练习演讲",
@@ -64,11 +67,15 @@
     "clearAllConfirm": "删除所有录音？此操作无法撤销。",
     "totalDuration": "总时长",
     "totalSize": "总大小",
-    "items": "条"
+    "items": "条",
+    "uploading": "上传中",
+    "notUploaded": "未上传——这条录音没有成功传到服务器"
   },
   "common": {
     "delete": "删除",
-    "share": "分享"
+    "share": "分享",
+    "close": "关闭",
+    "cancel": "取消"
   },
   "pwa": {
     "install": "安装应用",
@@ -111,5 +118,13 @@
     "fullText": "完整文字稿",
     "timestampedSegments": "带时间戳的段落",
     "reanalyze": "重新分析"
+  },
+  "migration": {
+    "title": "把旧录音同步到账号",
+    "description": "还有 {count} 条录音只存在这台设备上，上传后在任何设备都能看到。",
+    "upload": "上传"
+  },
+  "script": {
+    "practice": "练习这篇稿件"
   }
 }

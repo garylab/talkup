@@ -7,7 +7,10 @@
     "home": "Home",
     "practice": "Practice",
     "recordings": "Recordings",
-    "settings": "Settings"
+    "settings": "Settings",
+    "record": "Record",
+    "scripts": "Scripts",
+    "me": "Me"
   },
   "topic": {
     "question": "Pick a topic and practice speaking",
@@ -64,11 +67,15 @@
     "clearAllConfirm": "Delete all recordings? This cannot be undone.",
     "totalDuration": "Total",
     "totalSize": "Size",
-    "items": "items"
+    "items": "items",
+    "uploading": "Uploading",
+    "notUploaded": "Not uploaded — the audio for this recording never reached the server"
   },
   "common": {
     "delete": "Delete",
-    "share": "Share"
+    "share": "Share",
+    "close": "Close",
+    "cancel": "Cancel"
   },
   "pwa": {
     "install": "Install App",
@@ -111,5 +118,13 @@
     "fullText": "Full Transcript",
     "timestampedSegments": "Timestamped Segments",
     "reanalyze": "Re-analyze"
+  },
+  "migration": {
+    "title": "Move your old recordings to your account",
+    "description": "{count} recording(s) are still stored only on this device. Upload them so they're available everywhere.",
+    "upload": "Upload"
+  },
+  "script": {
+    "practice": "Practice this script"
   }
 }

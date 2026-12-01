@@ -1,111 +1,157 @@
 'use client';
 
-import { useState, useCallback, useEffect } from 'react';
-import { ChevronLeft, ChevronRight, Trash2, Mic, Video, ChevronRight as ChevronRightIcon, Loader2, Share2, ListMusic, Sparkles, BarChart3 } from 'lucide-react';
+import { useState, useCallback, useEffect, useMemo } from 'react';
+import Link from 'next/link';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Trash2,
+  Mic,
+  Video,
+  ChevronRight as ChevronRightIcon,
+  Loader2,
+  Share2,
+  ListMusic,
+  Sparkles,
+  BarChart3,
+  CloudOff,
+  FileText,
+} from 'lucide-react';
 import { getBlobUrl } from '@/lib/storage';
 import { cn, formatDuration, formatDate, formatFileSize } from '@/lib/utils';
-import { useAnalysis } from '@/hooks/useAnalysis';
 import { AnalysisPanel } from './AnalysisPanel';
-import type { RecordingAnalysis } from '@/types';
-
-interface Recording {
-  id: string;
-  topic: string | null;
-  type: 'audio' | 'video';
-  format: 'mp4' | 'webm';
-  duration: number;
-  size?: number;
-  createdAt: string;
-}
+import type { RecordingAnalysis, RecordingDto } from '@/types';
 
 interface RecordingsViewProps {
-  recordings: Recording[];
+  recordings: RecordingDto[];
+  /** Ids whose blob is still uploading to R2. */
+  uploadingIds?: string[];
   onRemove: (id: string) => void;
   onClearAll: () => void;
+  /** Runs the server-side transcribe + analyse pipeline and returns the row. */
+  onAnalyze: (id: string) => Promise<RecordingDto>;
   t: (key: string) => string;
-  locale: string;
 }
 
 const ITEMS_PER_PAGE = 10;
 
-export function RecordingsView({ recordings, onRemove, onClearAll, t, locale }: RecordingsViewProps) {
+/**
+ * Analysis now lives on the recording row itself (D1), so we adapt the DTO to
+ * the shape AnalysisPanel already speaks rather than reshaping the panel.
+ */
+function toRecordingAnalysis(r: RecordingDto): RecordingAnalysis | null {
+  if (!r.transcript || !r.analysis) return null;
+  return {
+    id: r.id,
+    transcript: r.transcript,
+    analysis: r.analysis,
+    createdAt: r.createdAt,
+    status: r.analysisStatus,
+    error: r.analysisError ?? undefined,
+  };
+}
+
+export function RecordingsView({
+  recordings,
+  uploadingIds = [],
+  onRemove,
+  onClearAll,
+  onAnalyze,
+  t,
+}: RecordingsViewProps) {
   const [currentPage, setCurrentPage] = useState(1);
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [blobUrls, setBlobUrls] = useState<Record<string, string>>({});
-  const [loadingBlob, setLoadingBlob] = useState<string | null>(null);
+  const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
+  // Only object URLs we created need revoking; R2 stream paths must not be.
+  const [objectUrlIds, setObjectUrlIds] = useState<string[]>([]);
+  const [loadingMedia, setLoadingMedia] = useState<string | null>(null);
   const [analyzingId, setAnalyzingId] = useState<string | null>(null);
-  const [analysisStatus, setAnalysisStatus] = useState<RecordingAnalysis['status'] | null>(null);
-  const [showAnalysisPanel, setShowAnalysisPanel] = useState(false);
-  const [selectedAnalysis, setSelectedAnalysis] = useState<RecordingAnalysis | null>(null);
-  const [reanalyzingId, setReanalyzingId] = useState<string | null>(null);
-  
-  const { analyzeRecording, getAnalysis, hasAnalysis, deleteAnalysis } = useAnalysis();
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [openAnalysisId, setOpenAnalysisId] = useState<string | null>(null);
 
-  // Cleanup blob URLs on unmount
+  // Revoke every object URL we minted, once, on unmount.
   useEffect(() => {
     return () => {
-      Object.values(blobUrls).forEach(url => URL.revokeObjectURL(url));
+      setMediaUrls((urls) => {
+        for (const id of Object.keys(urls)) {
+          if (objectUrlIds.includes(id)) URL.revokeObjectURL(urls[id]);
+        }
+        return {};
+      });
     };
-  }, [blobUrls]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  // Calculate totals
   const totalDuration = recordings.reduce((sum, r) => sum + r.duration, 0);
   const totalSize = recordings.reduce((sum, r) => sum + (r.size || 0), 0);
 
-  // Pagination
-  const totalPages = Math.ceil(recordings.length / ITEMS_PER_PAGE);
+  const totalPages = Math.max(1, Math.ceil(recordings.length / ITEMS_PER_PAGE));
   const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
-  const paginatedRecordings = recordings.slice(startIndex, startIndex + ITEMS_PER_PAGE);
+  const paginatedRecordings = recordings.slice(
+    startIndex,
+    startIndex + ITEMS_PER_PAGE,
+  );
 
-  // Helper to get display name for a recording
-  const getDisplayName = (r: Recording) => 
-    r.topic || `Recording ${new Date(r.createdAt).toLocaleString()}`;
+  // Clamp the page when deletions shrink the list under us.
+  useEffect(() => {
+    if (currentPage > totalPages) setCurrentPage(totalPages);
+  }, [currentPage, totalPages]);
 
-  // Toggle preview and load blob if needed
-  const togglePreview = async (id: string) => {
-    if (expandedId === id) {
-      if (blobUrls[id]) {
-        URL.revokeObjectURL(blobUrls[id]);
-        setBlobUrls(prev => {
-          const newUrls = { ...prev };
-          delete newUrls[id];
-          return newUrls;
-        });
+  const openAnalysis = useMemo(() => {
+    const row = recordings.find((r) => r.id === openAnalysisId);
+    return row ? toRecordingAnalysis(row) : null;
+  }, [recordings, openAnalysisId]);
+
+  const getDisplayName = (r: RecordingDto) =>
+    r.topic ||
+    r.scriptTitle ||
+    `${t('recordings.title')} ${new Date(r.createdAt).toLocaleString()}`;
+
+  /**
+   * Prefer the locally cached blob (instant, offline) and fall back to the R2
+   * stream, which is what every other device sees.
+   */
+  const resolveMediaUrl = useCallback(
+    async (r: RecordingDto): Promise<string | null> => {
+      const local = await getBlobUrl(r.id).catch(() => null);
+      if (local) {
+        setObjectUrlIds((prev) => (prev.includes(r.id) ? prev : [...prev, r.id]));
+        return local;
       }
+      return r.mediaUrl;
+    },
+    [],
+  );
+
+  const togglePreview = async (r: RecordingDto) => {
+    if (expandedId === r.id) {
       setExpandedId(null);
-    } else {
-      setExpandedId(id);
-      if (!blobUrls[id]) {
-        setLoadingBlob(id);
-        try {
-          const url = await getBlobUrl(id);
-          if (url) {
-            setBlobUrls(prev => ({ ...prev, [id]: url }));
-          }
-        } catch (err) {
-          console.error('Failed to load recording:', err);
-        } finally {
-          setLoadingBlob(null);
-        }
-      }
+      return;
+    }
+    setExpandedId(r.id);
+    if (mediaUrls[r.id]) return;
+
+    setLoadingMedia(r.id);
+    try {
+      const url = await resolveMediaUrl(r);
+      if (url) setMediaUrls((prev) => ({ ...prev, [r.id]: url }));
+    } catch (err) {
+      console.error('Failed to load recording:', err);
+    } finally {
+      setLoadingMedia(null);
     }
   };
 
-  // Delete recording
-  const handleDelete = useCallback((id: string, e?: React.MouseEvent) => {
-    e?.stopPropagation();
-    if (confirm(t('recordings.deleteConfirm'))) {
+  const handleDelete = useCallback(
+    (id: string, e?: React.MouseEvent) => {
+      e?.stopPropagation();
+      if (!confirm(t('recordings.deleteConfirm'))) return;
       onRemove(id);
-      if (expandedId === id) {
-        setExpandedId(null);
-      }
-      if (paginatedRecordings.length === 1 && currentPage > 1) {
-        setCurrentPage(currentPage - 1);
-      }
-    }
-  }, [onRemove, paginatedRecordings.length, currentPage, expandedId, t]);
+      if (expandedId === id) setExpandedId(null);
+    },
+    [onRemove, expandedId, t],
+  );
 
-  // Download file helper
   const downloadFile = useCallback((url: string, filename: string) => {
     const a = document.createElement('a');
     a.href = url;
@@ -115,125 +161,86 @@ export function RecordingsView({ recordings, onRemove, onClearAll, t, locale }: 
     document.body.removeChild(a);
   }, []);
 
-  // Analyze recording
-  const handleAnalyze = useCallback(async (recording: Recording, e?: React.MouseEvent) => {
-    e?.stopPropagation();
-    
-    // If already analyzed, show the panel
-    if (hasAnalysis(recording.id)) {
-      const existingAnalysis = getAnalysis(recording.id);
-      if (existingAnalysis) {
-        setSelectedAnalysis(existingAnalysis);
-        setShowAnalysisPanel(true);
+  const runAnalysis = useCallback(
+    async (r: RecordingDto) => {
+      setAnalyzingId(r.id);
+      setAnalysisError(null);
+      try {
+        await onAnalyze(r.id);
+        setOpenAnalysisId(r.id);
+      } catch (error) {
+        console.error('Analysis failed:', error);
+        setAnalysisError(
+          error instanceof Error ? error.message : t('analysis.error'),
+        );
+      } finally {
+        setAnalyzingId(null);
       }
-      return;
-    }
-    
-    // Start analysis
-    setAnalyzingId(recording.id);
-    setAnalysisStatus('pending');
-    
-    try {
-      const result = await analyzeRecording(
-        recording.id,
-        recording.topic,
-        locale,
-        (status) => setAnalysisStatus(status)
-      );
-      setSelectedAnalysis(result);
-      setShowAnalysisPanel(true);
-    } catch (error) {
-      console.error('Analysis failed:', error);
-    } finally {
-      setAnalyzingId(null);
-      setAnalysisStatus(null);
-    }
-  }, [analyzeRecording, getAnalysis, hasAnalysis, locale]);
+    },
+    [onAnalyze, t],
+  );
 
-  // Re-analyze recording from the analysis panel
-  const handleReanalyze = useCallback(async () => {
-    if (!selectedAnalysis) return;
-    
-    const recording = recordings.find(r => r.id === selectedAnalysis.id);
-    if (!recording) return;
-    
-    // Delete existing analysis
-    deleteAnalysis(recording.id);
-    
-    // Start new analysis
-    setReanalyzingId(recording.id);
-    setAnalysisStatus('pending');
-    
-    try {
-      const result = await analyzeRecording(
-        recording.id,
-        recording.topic,
-        locale,
-        (status) => setAnalysisStatus(status)
-      );
-      setSelectedAnalysis(result);
-    } catch (error) {
-      console.error('Re-analysis failed:', error);
-      setShowAnalysisPanel(false);
-      setSelectedAnalysis(null);
-    } finally {
-      setReanalyzingId(null);
-      setAnalysisStatus(null);
-    }
-  }, [selectedAnalysis, recordings, analyzeRecording, deleteAnalysis, locale]);
-
-  // Share recording
-  const handleShare = useCallback(async (id: string, title: string, e?: React.MouseEvent) => {
-    e?.stopPropagation();
-    
-    try {
-      let url = blobUrls[id];
-      if (!url) {
-        url = await getBlobUrl(id) || '';
-      }
-      
-      if (!url) {
-        console.error('No blob URL available for sharing');
+  const handleAnalyze = useCallback(
+    async (r: RecordingDto, e?: React.MouseEvent) => {
+      e?.stopPropagation();
+      // Already analysed → just reopen the stored result; re-running costs
+      // an API call and the user can trigger that from the panel.
+      if (r.analysisStatus === 'complete' && r.analysis) {
+        setOpenAnalysisId(r.id);
         return;
       }
+      await runAnalysis(r);
+    },
+    [runAnalysis],
+  );
 
-      const recording = recordings.find(r => r.id === id);
-      const isVideo = recording?.type === 'video';
-      const format = recording?.format || 'webm';
-      const extension = format === 'mp4' ? (isVideo ? 'mp4' : 'm4a') : 'webm';
-      const mimeType = format === 'mp4' 
-        ? (isVideo ? 'video/mp4' : 'audio/mp4')
-        : (isVideo ? 'video/webm' : 'audio/webm');
-      const filename = `${title}.${extension}`;
+  const handleReanalyze = useCallback(async () => {
+    const r = recordings.find((x) => x.id === openAnalysisId);
+    if (r) await runAnalysis(r);
+  }, [recordings, openAnalysisId, runAnalysis]);
 
-      const response = await fetch(url);
-      const blob = await response.blob();
-      const file = new File([blob], filename, { type: mimeType });
+  const handleShare = useCallback(
+    async (r: RecordingDto, title: string, e?: React.MouseEvent) => {
+      e?.stopPropagation();
+      try {
+        const url = mediaUrls[r.id] || (await resolveMediaUrl(r));
+        if (!url) return;
 
-      const canShareFiles = navigator.canShare && navigator.canShare({ files: [file] });
-      
-      if (canShareFiles) {
-        try {
-          await navigator.share({
-            title: title,
-            files: [file],
-          });
-          return;
-        } catch (shareError) {
-          if ((shareError as Error).name === 'AbortError') {
+        const isVideo = r.type === 'video';
+        const extension =
+          r.format === 'mp4' ? (isVideo ? 'mp4' : 'm4a') : 'webm';
+        const mimeType =
+          r.format === 'mp4'
+            ? isVideo
+              ? 'video/mp4'
+              : 'audio/mp4'
+            : isVideo
+              ? 'video/webm'
+              : 'audio/webm';
+        const filename = `${title}.${extension}`;
+
+        const response = await fetch(url);
+        const blob = await response.blob();
+        const file = new File([blob], filename, { type: mimeType });
+
+        if (navigator.canShare?.({ files: [file] })) {
+          try {
+            await navigator.share({ title, files: [file] });
             return;
+          } catch (shareError) {
+            if ((shareError as Error).name === 'AbortError') return;
           }
-          console.log('Share failed, falling back to download');
         }
-      }
 
-      const downloadUrl = URL.createObjectURL(blob);
-      downloadFile(downloadUrl, filename);
-      URL.revokeObjectURL(downloadUrl);
-    } catch (error) {
-      console.error('Share/Download failed:', error);
-    }
-  }, [blobUrls, recordings, downloadFile]);
+        const downloadUrl = URL.createObjectURL(blob);
+        downloadFile(downloadUrl, filename);
+        URL.revokeObjectURL(downloadUrl);
+      } catch (error) {
+        console.error('Share/Download failed:', error);
+      }
+    },
+    [mediaUrls, resolveMediaUrl, downloadFile],
+  );
 
   if (recordings.length === 0) {
     return (
@@ -246,12 +253,13 @@ export function RecordingsView({ recordings, onRemove, onClearAll, t, locale }: 
 
   return (
     <div className="pb-4">
-      {/* Header */}
       <div className="mb-4">
         <h2 className="text-lg font-semibold mb-4">{t('recordings.title')}</h2>
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-sm text-zinc-500">
-            <span>{recordings.length} {t('recordings.items')}</span>
+            <span>
+              {recordings.length} {t('recordings.items')}
+            </span>
             <span>·</span>
             <span className="font-mono">{formatDuration(totalDuration)}</span>
             <span>·</span>
@@ -259,9 +267,7 @@ export function RecordingsView({ recordings, onRemove, onClearAll, t, locale }: 
           </div>
           <button
             onClick={() => {
-              if (window.confirm(t('recordings.clearAllConfirm'))) {
-                onClearAll();
-              }
+              if (window.confirm(t('recordings.clearAllConfirm'))) onClearAll();
             }}
             className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs text-red-400 hover:text-red-300 hover:bg-red-500/10 transition-colors"
           >
@@ -270,28 +276,37 @@ export function RecordingsView({ recordings, onRemove, onClearAll, t, locale }: 
           </button>
         </div>
       </div>
-      
-      {/* List */}
+
+      {analysisError && (
+        <div className="mb-3 rounded-xl bg-red-500/10 px-3 py-2 text-xs text-red-300">
+          {analysisError}
+        </div>
+      )}
+
       <div className="list">
         {paginatedRecordings.map((recording) => {
           const isExpanded = expandedId === recording.id;
-          
+          const isUploading = uploadingIds.includes(recording.id);
+          const isAnalyzed =
+            recording.analysisStatus === 'complete' && !!recording.analysis;
+
           return (
             <div key={recording.id}>
               <div
-                onClick={() => togglePreview(recording.id)}
+                onClick={() => togglePreview(recording)}
                 className={cn(
                   'list-item-interactive',
-                  isExpanded && 'bg-white/[0.02]'
+                  isExpanded && 'bg-white/[0.02]',
                 )}
               >
-                {/* Type icon */}
-                <div className={cn(
-                  'w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0',
-                  recording.type === 'video' 
-                    ? 'bg-violet-500/10' 
-                    : 'bg-rose-500/10'
-                )}>
+                <div
+                  className={cn(
+                    'w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0',
+                    recording.type === 'video'
+                      ? 'bg-violet-500/10'
+                      : 'bg-rose-500/10',
+                  )}
+                >
                   {recording.type === 'video' ? (
                     <Video className="w-5 h-5 text-violet-400" />
                   ) : (
@@ -299,41 +314,88 @@ export function RecordingsView({ recordings, onRemove, onClearAll, t, locale }: 
                   )}
                 </div>
 
-                {/* Info */}
                 <div className="flex-1 min-w-0">
-                  <h3 className="font-medium text-[15px] text-white truncate">{getDisplayName(recording)}</h3>
+                  <h3 className="font-medium text-[15px] text-white truncate">
+                    {getDisplayName(recording)}
+                  </h3>
                   <div className="flex items-center gap-2 mt-0.5">
-                    <span className="text-xs text-zinc-500">{formatDate(recording.createdAt)}</span>
+                    <span className="text-xs text-zinc-500">
+                      {formatDate(recording.createdAt)}
+                    </span>
                     <span className="text-zinc-700">·</span>
-                    <span className="text-xs text-zinc-500 font-mono">{formatDuration(recording.duration)}</span>
+                    <span className="text-xs text-zinc-500 font-mono">
+                      {formatDuration(recording.duration)}
+                    </span>
                     <span className="text-zinc-700">·</span>
-                    <span className="text-xs text-zinc-600">{formatFileSize(recording.size || 0)}</span>
+                    <span className="text-xs text-zinc-600">
+                      {formatFileSize(recording.size || 0)}
+                    </span>
                   </div>
+
+                  {/* The script this take was reading from, if any. */}
+                  {recording.scriptId && recording.scriptTitle && (
+                    <Link
+                      href={`/scripts/${recording.scriptId}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="mt-1 inline-flex items-center gap-1 text-xs text-sky-400 hover:text-sky-300"
+                    >
+                      <FileText className="w-3 h-3" />
+                      <span className="truncate max-w-[180px]">
+                        {recording.scriptTitle}
+                      </span>
+                    </Link>
+                  )}
                 </div>
 
-                {/* Actions */}
                 <div className="flex items-center gap-0.5">
-                  {/* Analyze button - for both audio and video */}
+                  {isUploading ? (
+                    <span className="flex items-center gap-1 px-2 text-[10px] text-zinc-500">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      {t('recordings.uploading')}
+                    </span>
+                  ) : (
+                    !recording.mediaUrl && (
+                      <span
+                        className="px-2 text-zinc-600"
+                        title={t('recordings.notUploaded')}
+                      >
+                        <CloudOff className="w-4 h-4" />
+                      </span>
+                    )
+                  )}
+
                   <button
                     onClick={(e) => handleAnalyze(recording, e)}
-                    disabled={analyzingId === recording.id}
+                    disabled={
+                      analyzingId === recording.id ||
+                      !recording.mediaUrl ||
+                      isUploading
+                    }
                     className={cn(
-                      'btn-ghost p-2',
-                      hasAnalysis(recording.id) ? 'text-emerald-400' : 'text-amber-400 hover:text-amber-300'
+                      'btn-ghost p-2 disabled:opacity-30',
+                      isAnalyzed
+                        ? 'text-emerald-400'
+                        : 'text-amber-400 hover:text-amber-300',
                     )}
-                    title={hasAnalysis(recording.id) ? t('analysis.viewAnalysis') : t('analysis.analyze')}
+                    title={
+                      isAnalyzed
+                        ? t('analysis.viewAnalysis')
+                        : t('analysis.analyze')
+                    }
                   >
                     {analyzingId === recording.id ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : hasAnalysis(recording.id) ? (
+                    ) : isAnalyzed ? (
                       <BarChart3 className="w-4 h-4" />
                     ) : (
                       <Sparkles className="w-4 h-4" />
                     )}
                   </button>
-                  
+
                   <button
-                    onClick={(e) => handleShare(recording.id, getDisplayName(recording), e)}
+                    onClick={(e) =>
+                      handleShare(recording, getDisplayName(recording), e)
+                    }
                     className="btn-ghost p-2"
                     title={t('common.share')}
                   >
@@ -348,28 +410,31 @@ export function RecordingsView({ recordings, onRemove, onClearAll, t, locale }: 
                     <Trash2 className="w-4 h-4" />
                   </button>
 
-                  <ChevronRightIcon className={cn(
-                    'w-4 h-4 text-zinc-600 transition-transform ml-1',
-                    isExpanded && 'rotate-90'
-                  )} />
+                  <ChevronRightIcon
+                    className={cn(
+                      'w-4 h-4 text-zinc-600 transition-transform ml-1',
+                      isExpanded && 'rotate-90',
+                    )}
+                  />
                 </div>
               </div>
 
-              {/* Inline preview */}
               {isExpanded && (
                 <div className="px-4 pb-4 animate-fade-in">
                   <div className="bg-black rounded-xl overflow-hidden">
-                    {loadingBlob === recording.id ? (
+                    {loadingMedia === recording.id ? (
                       <div className="flex items-center justify-center py-12">
                         <Loader2 className="w-6 h-6 animate-spin text-zinc-600" />
                       </div>
-                    ) : !blobUrls[recording.id] ? (
+                    ) : !mediaUrls[recording.id] ? (
                       <div className="flex items-center justify-center py-12">
-                        <p className="text-zinc-600 text-sm">{t('recordings.notFound')}</p>
+                        <p className="text-zinc-600 text-sm">
+                          {t('recordings.notFound')}
+                        </p>
                       </div>
                     ) : recording.type === 'video' ? (
                       <video
-                        src={blobUrls[recording.id]}
+                        src={mediaUrls[recording.id]}
                         controls
                         autoPlay
                         className="w-full"
@@ -377,7 +442,7 @@ export function RecordingsView({ recordings, onRemove, onClearAll, t, locale }: 
                     ) : (
                       <div className="flex items-center justify-center py-6 px-4">
                         <audio
-                          src={blobUrls[recording.id]}
+                          src={mediaUrls[recording.id]}
                           controls
                           autoPlay
                           className="w-full max-w-md"
@@ -385,17 +450,11 @@ export function RecordingsView({ recordings, onRemove, onClearAll, t, locale }: 
                       </div>
                     )}
                   </div>
-                  
-                  {/* Analysis status indicator */}
-                  {analyzingId === recording.id && analysisStatus && (
+
+                  {analyzingId === recording.id && (
                     <div className="mt-3 flex items-center justify-center gap-2 text-sm text-zinc-400">
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>
-                        {analysisStatus === 'extracting' && t('analysis.extracting')}
-                        {analysisStatus === 'transcribing' && t('analysis.transcribing')}
-                        {analysisStatus === 'analyzing' && t('analysis.analyzing')}
-                        {analysisStatus === 'pending' && t('analysis.analyzing')}
-                      </span>
+                      <span>{t('analysis.transcribing')}</span>
                     </div>
                   )}
                 </div>
@@ -405,20 +464,19 @@ export function RecordingsView({ recordings, onRemove, onClearAll, t, locale }: 
         })}
       </div>
 
-      {/* Pagination */}
       {totalPages > 1 && (
         <div className="flex items-center justify-center gap-2 mt-4 pt-4 border-t border-white/[0.06]">
           <button
-            onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+            onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
             disabled={currentPage === 1}
             className={cn(
               'btn-ghost p-2',
-              currentPage === 1 && 'opacity-30 cursor-not-allowed'
+              currentPage === 1 && 'opacity-30 cursor-not-allowed',
             )}
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
-          
+
           <div className="flex items-center gap-1">
             {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
               <button
@@ -428,20 +486,20 @@ export function RecordingsView({ recordings, onRemove, onClearAll, t, locale }: 
                   'w-8 h-8 rounded-lg text-sm font-medium transition-all',
                   page === currentPage
                     ? 'bg-white text-black'
-                    : 'text-zinc-500 hover:text-white active:bg-white/[0.06]'
+                    : 'text-zinc-500 hover:text-white active:bg-white/[0.06]',
                 )}
               >
                 {page}
               </button>
             ))}
           </div>
-          
+
           <button
-            onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+            onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
             disabled={currentPage === totalPages}
             className={cn(
               'btn-ghost p-2',
-              currentPage === totalPages && 'opacity-30 cursor-not-allowed'
+              currentPage === totalPages && 'opacity-30 cursor-not-allowed',
             )}
           >
             <ChevronRight className="w-4 h-4" />
@@ -449,20 +507,15 @@ export function RecordingsView({ recordings, onRemove, onClearAll, t, locale }: 
         </div>
       )}
 
-      {/* Analysis Panel */}
-      {showAnalysisPanel && selectedAnalysis && (
+      {openAnalysis && (
         <AnalysisPanel
-          analysis={selectedAnalysis}
-          onClose={() => {
-            setShowAnalysisPanel(false);
-            setSelectedAnalysis(null);
-          }}
+          analysis={openAnalysis}
+          onClose={() => setOpenAnalysisId(null)}
           onReanalyze={handleReanalyze}
-          isReanalyzing={reanalyzingId === selectedAnalysis.id}
+          isReanalyzing={analyzingId === openAnalysis.id}
           t={t}
         />
       )}
     </div>
   );
 }
-

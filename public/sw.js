@@ -1,115 +1,87 @@
-// Update this version number to force cache refresh
-const CACHE_VERSION = 'v22';
+// TalkUp service worker.
+//
+// The app is server-rendered behind auth now, so navigations are NEVER cached —
+// a stale authed page after sign-out would be both wrong and a privacy leak.
+// We only cache immutable build assets and icons, which makes the PWA shell
+// load fast offline-ish without ever serving someone else's HTML.
+//
+// Bump CACHE_VERSION to invalidate the asset cache.
+const CACHE_VERSION = 'v23';
 const CACHE_NAME = `talkup-${CACHE_VERSION}`;
 
-// Files to pre-cache (keep minimal for faster updates)
-const PRECACHE_URLS = [
-  '/',
-  '/manifest.json',
-  '/icons/icon.svg',
-];
+const PRECACHE_URLS = ['/icons/icon.svg'];
 
-// Install event - pre-cache essential files
 self.addEventListener('install', (event) => {
   console.log(`[SW] Installing ${CACHE_NAME}`);
-  
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(PRECACHE_URLS).catch((err) => {
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.addAll(PRECACHE_URLS).catch((err) => {
         console.log('[SW] Cache addAll error:', err);
-      });
-    })
+      })
+    )
   );
-  
-  // DON'T call skipWaiting() here - let the app control when to activate
-  // The app will show an "Update available" banner and user can click to update
+  // No skipWaiting() — the app shows an "update available" banner and the user
+  // decides when to activate (see useServiceWorker).
 });
 
-// Activate event - clean up old caches and take control immediately
 self.addEventListener('activate', (event) => {
   console.log(`[SW] Activating ${CACHE_NAME}`);
-  
   event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames
-          .filter((name) => name.startsWith('talkup-') && name !== CACHE_NAME)
-          .map((name) => {
-            console.log(`[SW] Deleting old cache: ${name}`);
-            return caches.delete(name);
-          })
-      );
-    }).then(() => {
-      // Notify all clients about the update
-      self.clients.matchAll().then((clients) => {
-        clients.forEach((client) => {
+    caches
+      .keys()
+      .then((names) =>
+        Promise.all(
+          names
+            .filter((n) => n.startsWith('talkup-') && n !== CACHE_NAME)
+            .map((n) => caches.delete(n))
+        )
+      )
+      .then(() => self.clients.matchAll())
+      .then((clients) => {
+        for (const client of clients) {
           client.postMessage({ type: 'SW_UPDATED', version: CACHE_VERSION });
-        });
-      });
-    })
+        }
+      })
   );
-  
-  // Take control of all pages immediately
   self.clients.claim();
 });
 
-// Fetch event - network first, fallback to cache
+// Only same-origin GETs for static assets are cached. Everything else —
+// navigations, /api/*, auth — goes straight to the network.
+function isCacheableAsset(request) {
+  if (request.method !== 'GET') return false;
+  if (!request.url.startsWith('http')) return false;
+  if (request.mode === 'navigate') return false;
+  if (request.headers.get('accept')?.includes('text/html')) return false;
+
+  const url = new URL(request.url);
+  if (url.origin !== location.origin) return false;
+  if (url.pathname.startsWith('/api/')) return false;
+
+  return url.pathname.startsWith('/_next/static/') || url.pathname.startsWith('/icons/');
+}
+
 self.addEventListener('fetch', (event) => {
-  // Skip non-GET requests
-  if (event.request.method !== 'GET') return;
+  if (!isCacheableAsset(event.request)) return;
 
-  // Skip chrome-extension and other non-http requests
-  if (!event.request.url.startsWith('http')) return;
-
-  // Skip API calls and external resources
-  const url = new URL(event.request.url);
-  if (url.origin !== location.origin) return;
-
-  // For HTML pages, always try network first (for fresh content)
-  if (event.request.mode === 'navigate' || event.request.headers.get('accept')?.includes('text/html')) {
-    event.respondWith(
-      fetch(event.request)
-        .then((response) => {
-          // Cache successful responses
-          if (response.ok) {
-            const responseClone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(event.request, responseClone);
-            });
-          }
-          return response;
-        })
-        .catch(() => {
-          // Network failed, try cache
-          return caches.match(event.request).then((cachedResponse) => {
-            return cachedResponse || caches.match('/');
-          });
-        })
-    );
-    return;
-  }
-
-  // For other assets, use stale-while-revalidate
+  // Stale-while-revalidate for build assets.
   event.respondWith(
-    caches.match(event.request).then((cachedResponse) => {
-      const fetchPromise = fetch(event.request)
+    caches.match(event.request).then((cached) => {
+      const fetching = fetch(event.request)
         .then((response) => {
           if (response.ok) {
-            const responseClone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(event.request, responseClone);
-            });
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
           }
           return response;
         })
-        .catch(() => cachedResponse);
+        .catch(() => cached);
 
-      return cachedResponse || fetchPromise;
+      return cached || fetching;
     })
   );
 });
 
-// Listen for skip waiting message from the app
 self.addEventListener('message', (event) => {
   if (event.data?.type === 'SKIP_WAITING') {
     self.skipWaiting();
