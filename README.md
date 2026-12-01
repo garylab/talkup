@@ -146,8 +146,9 @@ the migration chain and is harmless.
 
 ### Deploy
 
-Either `npm run deploy` locally, or via CF Workers Builds with build command
-`npm run build:cf` and an empty deploy command.
+Run `npm run deploy` locally. In Cloudflare Workers Builds, use `npm run build`
+to generate the Worker and its static assets, then `npx opennextjs-cloudflare deploy`
+as the deploy command.
 
 ### Verify
 
