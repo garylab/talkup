@@ -84,12 +84,28 @@ phone. It is safe to re-run after a partial failure.
 ## Local development
 
 ```bash
-cp .dev.vars.example .dev.vars    # fill in the keys
+cp .dev.vars.example .dev.vars        # Cloudflare bindings' vars
+cp .env.local.example .env.local      # Better Auth vars
 npm install
 npm run cf-typegen                # generates cloudflare-env.d.ts (gitignored)
 npm run db:migrate:local          # apply migrations to the local D1
 npm run dev                       # http://localhost:3000
 ```
+
+### Why two env files
+
+They are read through different mechanisms, and mixing them up fails silently
+with `CLIENT_ID_AND_SECRET_REQUIRED`:
+
+| File | Read via | Vars |
+| --- | --- | --- |
+| `.dev.vars` | `getCloudflareContext().env` | `SERPER_API_KEY`, `OPENAI_API_KEY`, `RUNPOD_API_URL`, `RUNPOD_API_KEY` |
+| `.env.local` | `process.env` (Next's loader) | `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
+
+`.dev.vars` does not populate `process.env` under `next dev`, and
+`src/lib/auth.ts` reads its config from `process.env`. In production the
+distinction disappears: everything is a Worker secret (or a `vars` entry) and
+OpenNext exposes them both ways.
 
 Google OAuth redirect URI for local dev:
 
