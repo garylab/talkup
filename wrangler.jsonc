@@ -12,7 +12,8 @@
     "enabled": true
   },
   "vars": {
-    "BETTER_AUTH_URL": "https://talk.garymeng.com"
+    "BETTER_AUTH_URL": "https://talk.garymeng.com",
+    "OPENAI_CHAT_MODEL": "gpt-6.2-astra"
   },
   "routes": [{ "pattern": "talk.garymeng.com", "custom_domain": true }],
 
