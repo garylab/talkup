@@ -19,7 +19,7 @@ run server components, auth middleware, or D1 queries.
 - **Cloudflare Vectorize** + Workers AI `@cf/baai/bge-m3` — script similarity
 - **Better Auth** (Google OAuth + email/password)
 - **OpenAI** `gpt-6.2-astra` — speech feedback, script rewriting and titles
-- **RunPod Whisper** (`large-v3`) — recording transcription
+- **OpenAI transcription** (`whisper-1`) — timestamped audio/video transcripts for pacing metrics and Astra feedback (25 MB per file)
 - **Tailwind 4** (CSS-first; there is no `tailwind.config.js`)
 - PWA: dynamic manifest + an asset-only service worker
 

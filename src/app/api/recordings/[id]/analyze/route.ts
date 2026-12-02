@@ -8,9 +8,9 @@ import {
   requireRecording,
   requireUserId,
 } from "@/lib/api-helpers";
-import { mediaBucket } from "@/lib/media";
+import { mediaBucket, mimeFor } from "@/lib/media";
 import { toRecordingDto } from "@/lib/recordings";
-import { transcribeAndAnalyze } from "@/lib/speech";
+import { transcribeAndAnalyze, MAX_TRANSCRIPTION_BYTES, TRANSCRIPTION_SIZE_ERROR } from "@/lib/speech";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -57,8 +57,12 @@ export async function POST(
       const object = await mediaBucket().get(row.mediaKey);
       if (!object) throw new Error("Media object missing from storage");
 
+      if (object.size > MAX_TRANSCRIPTION_BYTES) throw new Error(TRANSCRIPTION_SIZE_ERROR);
+      const file = new File([await object.blob()], `recording.${row.format}`, {
+        type: row.mimeType || mimeFor(row.mediaType, row.format),
+      });
       const { transcript, analysis } = await transcribeAndAnalyze(
-        await object.arrayBuffer(),
+        file,
         row.topic,
         row.locale,
       );
@@ -92,7 +96,7 @@ export async function POST(
         })
         .where(eq(recording.id, id));
       revalidatePath("/recordings");
-      return Response.json({ error: message }, { status: 500 });
+      return Response.json({ error: message }, { status: message === TRANSCRIPTION_SIZE_ERROR ? 413 : 500 });
     }
   } catch (err) {
     return jsonError(err);

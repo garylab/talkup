@@ -1,5 +1,5 @@
 import { jsonError, requireUserId } from "@/lib/api-helpers";
-import { transcribeAndAnalyze } from "@/lib/speech";
+import { transcribeAndAnalyze, MAX_TRANSCRIPTION_BYTES, TRANSCRIPTION_SIZE_ERROR } from "@/lib/speech";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,8 +28,11 @@ export async function POST(req: Request) {
       );
     }
 
+    if (mediaFile.size > MAX_TRANSCRIPTION_BYTES) {
+      return Response.json({ error: TRANSCRIPTION_SIZE_ERROR }, { status: 413 });
+    }
     const result = await transcribeAndAnalyze(
-      await mediaFile.arrayBuffer(),
+      mediaFile,
       topic,
       language,
     );

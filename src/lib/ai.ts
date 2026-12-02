@@ -14,7 +14,7 @@ const OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions";
 
 type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 
-function openaiKey(): string {
+export function openaiKey(): string {
   const { env } = getCloudflareContext();
   const key = (env as unknown as { OPENAI_API_KEY?: string }).OPENAI_API_KEY;
   if (!key) throw new Error("OPENAI_API_KEY not configured");

@@ -1,6 +1,5 @@
 import "server-only";
-import { openaiChat } from "./ai";
-import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { openaiChat, openaiKey } from "./ai";
 import type {
   SpeechAnalysis,
   Transcript,
@@ -8,35 +7,8 @@ import type {
   TranscriptSegment,
 } from "@/types";
 
-// Ported from the old standalone worker (worker/index.ts): RunPod Whisper for
-// the transcript, OpenAI for the coaching feedback, pause/WPM metrics computed
-// locally from the segment timings.
-
-interface RunPodSegment {
-  id?: number;
-  start: number;
-  end: number;
-  text: string;
-}
-
-interface RunPodResponse {
-  id: string;
-  status: string;
-  executionTime?: number;
-  output?: {
-    detected_language?: string;
-    segments?: RunPodSegment[];
-    transcription?: string;
-  };
-  error?: string;
-}
-
-function env() {
-  return getCloudflareContext().env as unknown as {
-    RUNPOD_API_URL?: string;
-    RUNPOD_API_KEY?: string;
-  };
-}
+export const MAX_TRANSCRIPTION_BYTES = 25_000_000;
+export const TRANSCRIPTION_SIZE_ERROR = "单次转写上限为 25 MB，请使用较短的录音或视频。";
 
 /** Split on silences: a gap of >= `pauseThreshold` seconds starts a paragraph. */
 function groupIntoParagraphs(
@@ -131,71 +103,39 @@ function calculateMetrics(
   };
 }
 
-function toBase64(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
-  let binary = "";
-  const chunkSize = 8192;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-  }
-  return btoa(binary);
-}
+async function transcribeMedia(media: File): Promise<Transcript> {
+  const form = new FormData();
+  form.append("file", media);
+  form.append("model", "whisper-1");
+  form.append("response_format", "verbose_json");
+  form.append("timestamp_granularities[]", "segment");
 
-/** RunPod's sync endpoint, fed base64 so there's no multipart size ceiling. */
-async function transcribeMedia(media: ArrayBuffer): Promise<Transcript> {
-  const { RUNPOD_API_URL, RUNPOD_API_KEY } = env();
-  if (!RUNPOD_API_URL || !RUNPOD_API_KEY) {
-    throw new Error("RUNPOD_API_URL / RUNPOD_API_KEY not configured");
-  }
-
-  const response = await fetch(RUNPOD_API_URL, {
+  const response = await fetch("https://api.openai.com/v1/audio/transcriptions", {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${RUNPOD_API_KEY}`,
-    },
-    body: JSON.stringify({
-      input: {
-        model: "large-v3",
-        word_timestamps: true,
-        enable_vad: true,
-        condition_on_previous_text: false,
-        audio_base64: toBase64(media),
-      },
-    }),
+    headers: { Authorization: `Bearer ${openaiKey()}` },
+    body: form,
   });
-
   if (!response.ok) {
-    throw new Error(
-      `RunPod API error: ${response.status} - ${await response.text()}`,
-    );
+    const body = await response.json().catch(() => null) as { error?: { message?: string } } | null;
+    throw new Error(body?.error?.message || `Transcription failed (HTTP ${response.status})`);
   }
-
-  const result = (await response.json()) as RunPodResponse;
-  if (result.status === "FAILED" || result.error) {
-    throw new Error(
-      `RunPod transcription failed: ${result.error || "Unknown error"}`,
-    );
-  }
-  if (result.status !== "COMPLETED") {
-    throw new Error(`RunPod job not completed: ${result.status}`);
-  }
-  if (!result.output) throw new Error("No output from RunPod");
-
-  const raw = result.output.segments || [];
-  const segments: TranscriptSegment[] = raw.map((s, i) => ({
-    id: s.id ?? i,
-    start: s.start,
-    end: s.end,
-    text: s.text.trim(),
+  const result = await response.json() as {
+    text: string;
+    segments: TranscriptSegment[];
+    duration: number;
+    language: string;
+  };
+  const fullText = result.text?.trim();
+  if (!fullText) throw new Error("没有识别到可评分的语音。");
+  const segments = result.segments.map(({ id, start, end, text }) => ({
+    id, start, end, text: text.trim(),
   }));
-
   return {
     segments,
     paragraphs: groupIntoParagraphs(segments),
-    fullText: (result.output.transcription || "").trim(),
-    duration: segments.length > 0 ? segments[segments.length - 1].end || 0 : 0,
-    language: result.output.detected_language || "en",
+    fullText,
+    duration: result.duration,
+    language: result.language,
   };
 }
 
@@ -265,7 +205,7 @@ BAD (too generic - DO NOT):
  * coaching feedback.
  */
 export async function transcribeAndAnalyze(
-  media: ArrayBuffer,
+  media: File,
   topic: string | null,
   language: string,
 ): Promise<{ transcript: Transcript; analysis: SpeechAnalysis }> {
