@@ -12,9 +12,9 @@
     "enabled": true
   },
   "vars": {
-    "BETTER_AUTH_URL": "https://talkup.garymeng.com"
+    "BETTER_AUTH_URL": "https://talk.garymeng.com"
   },
-  "routes": [{ "pattern": "talkup.garymeng.com", "custom_domain": true }],
+  "routes": [{ "pattern": "talk.garymeng.com", "custom_domain": true }],
 
   // koubo's users/collections/scripts were migrated into this database with
   // their ids preserved, so the Vectorize entries below still line up.

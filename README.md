@@ -139,10 +139,10 @@ the migration chain and is harmless.
    ```
 2. Google Cloud Console → OAuth Client → add the redirect URI:
    ```
-   https://talkup.garymeng.com/api/auth/callback/google
+   https://talk.garymeng.com/api/auth/callback/google
    ```
 3. Bind the custom domain: Workers → talkup → Settings → Domains & Routes →
-   add `talkup.garymeng.com` (already declared in `wrangler.jsonc`).
+   add `talk.garymeng.com` (already declared in `wrangler.jsonc`).
 
 ### Deploy
 
@@ -153,7 +153,7 @@ as the deploy command.
 ### Verify
 
 ```bash
-curl https://talkup.garymeng.com/api/health/db
+curl https://talk.garymeng.com/api/health/db
 # expect: {"ok":true, ...}
 ```
 

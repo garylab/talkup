@@ -34,7 +34,7 @@ export const getAuth = cache(() => {
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,
     trustedOrigins: [
-      "https://talkup.garymeng.com",
+      "https://talk.garymeng.com",
       "http://localhost:3000",
     ],
     emailAndPassword: { enabled: true, autoSignIn: true },

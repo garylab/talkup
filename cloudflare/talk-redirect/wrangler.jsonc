@@ -1,8 +1,0 @@
-{
-  "$schema": "../../node_modules/wrangler/config-schema.json",
-  "name": "talkup-domain-redirect",
-  "main": "index.js",
-  "compatibility_date": "2026-05-01",
-  "workers_dev": false,
-  "routes": [{ "pattern": "talk.garymeng.com", "custom_domain": true }]
-}
