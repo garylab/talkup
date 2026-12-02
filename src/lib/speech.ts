@@ -1,4 +1,5 @@
 import "server-only";
+import { openaiChat } from "./ai";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { LANGUAGE_CONFIG } from "./news";
 import type {
@@ -33,7 +34,6 @@ interface RunPodResponse {
 
 function env() {
   return getCloudflareContext().env as unknown as {
-    OPENAI_API_KEY?: string;
     RUNPOD_API_URL?: string;
     RUNPOD_API_KEY?: string;
   };
@@ -205,8 +205,6 @@ async function analyzeSpeech(
   topic: string | null,
   language: string,
 ): Promise<Pick<SpeechAnalysis, "score" | "strengths" | "improvements" | "summary">> {
-  const { OPENAI_API_KEY } = env();
-  if (!OPENAI_API_KEY) throw new Error("OPENAI_API_KEY not configured");
   const config = LANGUAGE_CONFIG[language] || LANGUAGE_CONFIG.en;
 
   const prompt = `You are an expert speech coach. Analyze this speech and provide focused, actionable feedback.
@@ -251,31 +249,11 @@ BAD (too generic - DO NOT):
 - "Improve vocabulary" (no specific quote)
 - "Better transitions" (no concrete suggestion)`;
 
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${OPENAI_API_KEY}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model: "gpt-4o-mini",
-      messages: [{ role: "user", content: prompt }],
-      temperature: 0.3,
-      max_tokens: 2000,
-      response_format: { type: "json_object" },
-    }),
+  const content = await openaiChat({
+    messages: [{ role: "user", content: prompt }],
+    max_completion_tokens: 3072,
+    response_format: { type: "json_object" },
   });
-
-  if (!response.ok) {
-    throw new Error(
-      `OpenAI API error: ${response.status} - ${await response.text()}`,
-    );
-  }
-
-  const data = (await response.json()) as {
-    choices: { message: { content: string } }[];
-  };
-  const content = data.choices[0]?.message?.content?.trim() || "";
   try {
     return JSON.parse(content);
   } catch {

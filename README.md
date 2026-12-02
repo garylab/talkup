@@ -19,7 +19,7 @@ run server components, auth middleware, or D1 queries.
 - **Cloudflare Vectorize** + Workers AI `@cf/baai/bge-m3` — script similarity
 - **Cloudflare KV** (`TALKUP_CACHE`) — one-day cache for the news panel
 - **Better Auth** (Google OAuth + email/password)
-- **OpenAI** `gpt-4o-mini` / `gpt-5-mini` — news summaries, speech feedback, script rewriting and titles
+- **OpenAI** `gpt-6.2-astra` — news summaries, speech feedback, script rewriting and titles
 - **RunPod Whisper** (`large-v3`) — recording transcription
 - **Tailwind 4** (CSS-first; there is no `tailwind.config.js`)
 - PWA: dynamic manifest + an asset-only service worker

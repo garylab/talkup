@@ -1,4 +1,5 @@
 import "server-only";
+import { openaiChat } from "./ai";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import type { NewsItem } from "@/types";
 
@@ -72,7 +73,6 @@ async function summarizeSingleNews(
   item: SerperNewsResult,
   content: string,
   language: string,
-  apiKey: string,
 ): Promise<string> {
   const config = LANGUAGE_CONFIG[language] || LANGUAGE_CONFIG.en;
   const contentToUse = content && content.length > 100 ? content : item.snippet;
@@ -87,24 +87,11 @@ ${contentToUse}
 Output only the extracted core info in ${config.name}, nothing else.`;
 
   try {
-    const response = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "gpt-4o-mini",
-        messages: [{ role: "user", content: prompt }],
-        temperature: 0.3,
-        max_tokens: 500,
-      }),
+    const summary = await openaiChat({
+      messages: [{ role: "user", content: prompt }],
+      max_completion_tokens: 1536,
     });
-    if (!response.ok) return item.snippet;
-    const data = (await response.json()) as {
-      choices: { message: { content: string } }[];
-    };
-    return data.choices[0]?.message?.content?.trim() || item.snippet;
+    return summary.trim() || item.snippet;
   } catch {
     return item.snippet;
   }
@@ -142,7 +129,6 @@ export async function getNews(
         item,
         contents[i],
         language,
-        OPENAI_API_KEY,
       ),
     })),
   );

@@ -6,6 +6,6 @@ BETTER_AUTH_SECRET=
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
 
-# Optional script-writing model overrides
-# OPENAI_CHAT_MODEL=gpt-5-mini
-# OPENAI_TITLE_MODEL=gpt-5-mini
+# Optional text generation model overrides
+# OPENAI_CHAT_MODEL=gpt-6.2-astra
+# OPENAI_TITLE_MODEL=gpt-6.2-astra

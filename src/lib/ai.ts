@@ -8,8 +8,7 @@ export const EMBED_MODEL = "@cf/baai/bge-m3" as const;
 
 // === Chat: OpenAI ===
 // Override via OPENAI_CHAT_MODEL / OPENAI_TITLE_MODEL secrets without redeploy.
-const DEFAULT_CHAT_MODEL = "gpt-5-mini";
-const DEFAULT_TITLE_MODEL = "gpt-5-mini";
+const DEFAULT_CHAT_MODEL = "gpt-6.2-astra";
 
 const OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions";
 
@@ -29,16 +28,16 @@ function chatModel(): string {
 
 function titleModel(): string {
   const { env } = getCloudflareContext();
-  return (env as unknown as { OPENAI_TITLE_MODEL?: string }).OPENAI_TITLE_MODEL || DEFAULT_TITLE_MODEL;
+  return (env as unknown as { OPENAI_TITLE_MODEL?: string }).OPENAI_TITLE_MODEL || chatModel();
 }
 
-async function openaiChat(opts: {
-  model: string;
+export async function openaiChat(opts: {
+  model?: string;
   messages: ChatMessage[];
-  temperature?: number;
-  max_tokens?: number;
+  response_format?: { type: "json_object" };
+  max_completion_tokens?: number;
 }): Promise<string> {
-  const { max_tokens, ...rest } = opts;
+  const model = opts.model ?? chatModel();
   const res = await fetch(OPENAI_CHAT_URL, {
     method: "POST",
     headers: {
@@ -46,9 +45,10 @@ async function openaiChat(opts: {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      ...rest,
+      ...opts,
+      model,
+      ...(model === DEFAULT_CHAT_MODEL ? { reasoning_effort: "low" } : {}),
       stream: false,
-      ...(max_tokens != null ? { max_completion_tokens: max_tokens } : {}),
     }),
   });
   if (!res.ok) {
@@ -94,7 +94,7 @@ export async function chatCompletion(opts: {
       { role: "system", content: opts.system },
       { role: "user", content: opts.user },
     ],
-    max_tokens: 2048,
+    max_completion_tokens: 2048,
   });
   return tightenWhitespace(raw);
 }
@@ -157,7 +157,7 @@ export async function inspireTitles(opts: {
         { role: "system", content: system },
         { role: "user", content: user },
       ],
-      max_tokens: 2500,
+      max_completion_tokens: 2500,
     })
   ).trim();
 
@@ -189,7 +189,7 @@ export async function generateTitle(content: string): Promise<string> {
         { role: "system", content: TITLE_PROMPT },
         { role: "user", content: trimmed },
       ],
-      max_tokens: 40,
+      max_completion_tokens: 1024,
     })
   ).trim();
   // Strip surrounding quotes/brackets/punctuation the model might add.
