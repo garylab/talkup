@@ -253,7 +253,7 @@ export function ScriptEditor({
         body: JSON.stringify(
           effectiveMode === "custom"
             ? { content: seed, mode: effectiveMode, customPrompt: customPrompt.trim() }
-            : { content: seed, mode: effectiveMode },
+            : { content: seed, mode: effectiveMode, source: content.trim() ? undefined : "title" },
         ),
       });
       const j = (await res.json().catch(() => null)) as

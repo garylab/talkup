@@ -2,6 +2,7 @@ import { requireUserId, jsonError } from "@/lib/api-helpers";
 import { chatCompletion } from "@/lib/ai";
 import {
   AI_MODE_PROMPT,
+  TITLE_TO_SCRIPT_PROMPT,
   customModePrompt,
   isAiMode,
   type AiMode,
@@ -15,9 +16,10 @@ const CUSTOM_PROMPT_MAX = 500;
 export async function POST(req: Request) {
   try {
     await requireUserId();
-    const { content, mode, customPrompt } = (await req.json()) as {
+    const { content, mode, customPrompt, source } = (await req.json()) as {
       content?: string;
       mode?: string;
+      source?: "title";
       customPrompt?: string;
     };
     if (!content || typeof content !== "string" || !content.trim()) {
@@ -33,7 +35,9 @@ export async function POST(req: Request) {
       system = customModePrompt(instr.slice(0, CUSTOM_PROMPT_MAX));
     } else {
       const aiMode: AiMode = isAiMode(mode) ? mode : "optimize";
-      system = AI_MODE_PROMPT[aiMode];
+      system = source === "title" && aiMode === "expand"
+        ? TITLE_TO_SCRIPT_PROMPT
+        : AI_MODE_PROMPT[aiMode];
     }
 
     const result = await chatCompletion({ system, user: content });
