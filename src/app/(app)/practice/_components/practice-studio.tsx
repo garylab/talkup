@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { FileText, X } from 'lucide-react';
+import { ArrowLeft, FileText, X } from 'lucide-react';
 import { RecordingStudio } from '@/components/RecordingStudio';
 import { useRecorder } from '@/hooks/useRecorder';
 import { useRecordings } from '@/hooks/useRecordings';
@@ -30,6 +30,8 @@ export function PracticeStudio({
     null,
   );
   const { addRecording } = useRecordings({ autoLoad: false });
+  const [saving, setSaving] = useState(false);
+  const [savedId, setSavedId] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [showScript, setShowScript] = useState(true);
 
@@ -60,8 +62,9 @@ export function PracticeStudio({
   const handleRecordingComplete = useCallback(
     async (blob: Blob, _url: string, duration: number, format: 'mp4' | 'webm') => {
       setSaveError(null);
+      setSaving(true);
       try {
-        await addRecording({
+        const saved = await addRecording({
           topic: topicRef.current,
           scriptId: scriptIdRef.current,
           locale: localeRef.current,
@@ -70,19 +73,17 @@ export function PracticeStudio({
           duration,
           blob,
         });
-        // Clear the topic so the next take starts fresh, but keep a
-        // script-linked topic pinned — you usually do several takes of it.
-        if (!scriptIdRef.current) {
-          setTimeout(() => setTopic(null), 100);
-        }
+        setSavedId(saved.id);
       } catch (err) {
         console.error('[practice] failed to save recording:', err);
         setSaveError(
           err instanceof Error ? err.message : 'Failed to save recording',
         );
+      } finally {
+        setSaving(false);
       }
     },
-    [addRecording, setTopic],
+    [addRecording],
   );
 
   const recorder = useRecorder({ onRecordingComplete: handleRecordingComplete });
@@ -95,6 +96,7 @@ export function PracticeStudio({
 
   const handleStart = useCallback(
     (type: RecordingType, audioDeviceId?: string, videoDeviceId?: string) => {
+      setSavedId(null);
       recordingTypeRef.current = type;
       recorder.startRecording(type, audioDeviceId, videoDeviceId);
     },
@@ -103,6 +105,12 @@ export function PracticeStudio({
 
   return (
     <div className="h-[calc(100dvh-5rem)] flex flex-col">
+      {!linkedScript && (
+        <div className="flex items-center gap-2 px-4 py-2 text-sm">
+          <Link href="/daily" className="inline-flex items-center gap-1 text-zinc-400"><ArrowLeft size={16} />{t('nav.practice')}</Link>
+          <span>{t('topic.organization')}</span>
+        </div>
+      )}
       {saveError && (
         <div className="flex-shrink-0 bg-red-500/15 px-4 py-2 text-xs text-red-300">
           {saveError}
@@ -149,6 +157,8 @@ export function PracticeStudio({
           onResume={recorder.resumeRecording}
           onStop={recorder.stopRecording}
           onReset={recorder.resetRecording}
+          savedId={savedId}
+          saving={saving}
           topic={topic}
           onTopicChange={setTopic}
           isTopicHydrated={isTopicHydrated}

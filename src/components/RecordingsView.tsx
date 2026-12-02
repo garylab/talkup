@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useEffect, useMemo } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import {
   ChevronLeft,
@@ -64,8 +65,10 @@ export function RecordingsView({
   onAnalyze,
   t,
 }: RecordingsViewProps) {
-  const [currentPage, setCurrentPage] = useState(1);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const requestedId = useSearchParams().get('take');
+  const requestedIndex = recordings.findIndex(r => r.id === requestedId);
+  const [currentPage, setCurrentPage] = useState(() => Math.floor(Math.max(0, requestedIndex) / ITEMS_PER_PAGE) + 1);
+  const [expandedId, setExpandedId] = useState<string | null>(requestedIndex >= 0 ? requestedId : null);
   const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
   // Only object URLs we created need revoking; R2 stream paths must not be.
   const [objectUrlIds, setObjectUrlIds] = useState<string[]>([]);
@@ -127,6 +130,17 @@ export function RecordingsView({
     },
     [],
   );
+
+  const requestedRecording = recordings[requestedIndex];
+  useEffect(() => {
+    if (!requestedRecording) return;
+    let active = true;
+    void resolveMediaUrl(requestedRecording).then(url => {
+      if (active && url) setMediaUrls(prev => ({ ...prev, [requestedRecording.id]: url }));
+      else if (url?.startsWith('blob:')) URL.revokeObjectURL(url);
+    });
+    return () => { active = false; };
+  }, [requestedRecording, resolveMediaUrl]);
 
   const togglePreview = async (r: RecordingDto) => {
     if (expandedId === r.id) {

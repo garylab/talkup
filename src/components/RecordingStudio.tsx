@@ -1,8 +1,9 @@
 'use client';
 
+import Link from 'next/link';
 import { useRef, useEffect, useState, useCallback } from 'react';
-import { Mic, Video, Pause, Play, Square, Plus, Undo2, RefreshCcw, SwitchCamera, ChevronRight, ChevronDown } from 'lucide-react';
-import { NewsPanel } from './NewsPanel';
+import { Mic, Video, Pause, Play, Square, Plus, Undo2, RefreshCcw, SwitchCamera, Search, ChevronDown } from 'lucide-react';
+import { googleTopicSearch } from '@/lib/topic-search';
 import { cn, formatDuration } from '@/lib/utils';
 import { api } from '@/lib/api';
 import { useSettings } from '@/hooks/useSettings';
@@ -26,6 +27,8 @@ interface RecordingStudioProps {
   onResume: () => void;
   onStop: () => void;
   onReset: () => void;
+  savedId: string | null;
+  saving: boolean;
   topic: string | null;
   onTopicChange: (topic: string | null) => void;
   isTopicHydrated: boolean;
@@ -47,6 +50,8 @@ export function RecordingStudio({
   onResume,
   onStop,
   onReset,
+  savedId,
+  saving,
   topic,
   onTopicChange,
   isTopicHydrated,
@@ -61,7 +66,6 @@ export function RecordingStudio({
   const [isLoadingTopic, setIsLoadingTopic] = useState(false);
   const [isCreatingTopic, setIsCreatingTopic] = useState(false);
   const [customTopic, setCustomTopic] = useState('');
-  const [showNewsPanel, setShowNewsPanel] = useState(false);
   const [useFrontCamera, setUseFrontCamera] = useState(true);
   const [cameraCount, setCameraCount] = useState(0);
   const [previewStream, setPreviewStream] = useState<MediaStream | null>(null);
@@ -346,10 +350,12 @@ export function RecordingStudio({
                   {/* Topic text - clickable */}
                   <div className="mb-6">
                     {topic ? (
-                      <button
-                        onClick={() => setShowNewsPanel(true)}
+                      <a
+                        href={googleTopicSearch(topic, locale)}
+                        target="_blank" rel="noopener noreferrer"
                         className="group inline-flex items-center gap-2 active:scale-[0.98] transition-all"
-                        title={t('news.title')}
+                        title={t('topic.search')}
+                        aria-label={t('topic.search') + ' · ' + topic}
                       >
                         <span 
                           className="text-3xl md:text-5xl font-bold max-w-[320px] md:max-w-lg truncate"
@@ -357,11 +363,11 @@ export function RecordingStudio({
                         >
                           {topic}
                         </span>
-                        <ChevronRight 
+                        <Search
                           className="w-5 h-5 group-hover:translate-x-0.5 transition-all flex-shrink-0"
                           style={{ filter: 'drop-shadow(0 0 2px rgba(0,0,0,0.8))' }}
                         />
-                      </button>
+                      </a>
                     ) : (
                       <span className="text-xl md:text-2xl font-bold text-zinc-500">
                         {isLoadingTopic ? '...' : ''}
@@ -574,26 +580,22 @@ export function RecordingStudio({
             <div className="flex items-center justify-center">
               <button
                 onClick={onReset}
+                disabled={saving}
                 className="flex items-center gap-2 px-6 py-3 rounded-full font-semibold bg-zinc-800 hover:bg-zinc-700 active:scale-95 transition-all"
               >
                 <Undo2 className="w-5 h-5" />
-                {t('recording.back')}
+                {t(saving ? 'recording.saving' : 'recording.again')}
               </button>
+              {savedId && (
+                <Link href={`/recordings?take=${savedId}`} className="ml-2 rounded-full bg-rose-500 px-4 py-3 text-sm font-semibold">
+                  {t('recording.viewTake')}
+                </Link>
+              )}
             </div>
           )}
         </div>
       </div>
 
-      {/* News Panel */}
-      {showNewsPanel && topic && (
-        <NewsPanel
-          topic={topic}
-          language={locale}
-          newsCount={settings.newsCount}
-          onClose={() => setShowNewsPanel(false)}
-          t={t}
-        />
-      )}
     </>
   );
 }

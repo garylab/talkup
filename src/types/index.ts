@@ -62,16 +62,6 @@ export interface RecordingAnalysis {
   error?: string;
 }
 
-// === News ===
-
-export interface NewsItem {
-  title: string;
-  source: string;
-  date: string;
-  summary: string;
-  url: string;
-}
-
 // === Recordings (server-backed) ===
 
 /**

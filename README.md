@@ -17,9 +17,8 @@ run server components, auth middleware, or D1 queries.
 - **Cloudflare D1** + Drizzle ORM — users, script collections, scripts, recording metadata
 - **Cloudflare R2** (`MEDIA`) — recording audio/video blobs
 - **Cloudflare Vectorize** + Workers AI `@cf/baai/bge-m3` — script similarity
-- **Cloudflare KV** (`TALKUP_CACHE`) — one-day cache for the news panel
 - **Better Auth** (Google OAuth + email/password)
-- **OpenAI** `gpt-6.2-astra` — news summaries, speech feedback, script rewriting and titles
+- **OpenAI** `gpt-6.2-astra` — speech feedback, script rewriting and titles
 - **RunPod Whisper** (`large-v3`) — recording transcription
 - **Tailwind 4** (CSS-first; there is no `tailwind.config.js`)
 - PWA: dynamic manifest + an asset-only service worker
@@ -32,7 +31,8 @@ run server components, auth middleware, or D1 queries.
 
 # practice (was TalkUp)
 /daily                             → daily practice checklist
-/practice                          → recording studio (topic, news panel, recorder)
+/daily?section=content             → topic practice with Google search and audio/video recording
+/practice                          → opens the content organization exercise
 /practice?scriptId=<id>            → record a take of a script, teleprompter on screen
 /recordings                        → recordings list, playback, speech analysis
 
@@ -42,7 +42,7 @@ run server components, auth middleware, or D1 queries.
 /scripts/new
 /collections                       → manage collections (the default one can be renamed, not deleted)
 
-/me                                → profile, password, language, news count, PWA install
+/me                                → profile, password, language, cloud sync, PWA install
 
 # API
 /api/auth/[...all]                 → Better Auth handler
@@ -53,7 +53,6 @@ run server components, auth middleware, or D1 queries.
 /api/recordings/[id]               → GET / PATCH (topic, scriptId) / DELETE
 /api/recordings/[id]/media         → PUT upload blob to R2 / GET stream it back (Range-aware)
 /api/recordings/[id]/analyze       → transcribe + analyze from R2, persisted to D1
-/api/news                          → Serper search + scrape + OpenAI summary, KV-cached
 /api/transcribe                    → stateless analysis of an uploaded blob
 /api/health/db
 ```
@@ -109,7 +108,7 @@ http://localhost:3000/api/auth/callback/google
 | `MEDIA` | R2 `talkup` | recording blobs; koubo had no bucket, nothing to migrate |
 | `VECTORIZE` | Vectorize `koubo-vec` | still koubo's index — see below |
 | `AI` | Workers AI | embeddings (`@cf/baai/bge-m3`) |
-| `TALKUP_CACHE` | KV | news cache, carried over from TalkUp |
+| `TALKUP_CACHE` | KV | legacy binding |
 
 koubo's `koubo-db` was migrated into the new `talkup` D1 (1 user, 1 account,
 7 sessions, 1 collection, 32 scripts) with **primary keys preserved**, so the
@@ -135,7 +134,6 @@ the migration chain and is harmless.
    npx wrangler secret put GOOGLE_CLIENT_ID
    npx wrangler secret put GOOGLE_CLIENT_SECRET
    npx wrangler secret put OPENAI_API_KEY
-   npx wrangler secret put SERPER_API_KEY
    ```
 2. Google Cloud Console → OAuth Client → add the redirect URI:
    ```
@@ -165,8 +163,6 @@ curl https://talk.garymeng.com/api/health/db
 - **Mixed UI language.** TalkUp's screens go through `src/i18n` (en/zh,
   selected on `/me`); koubo's script and collection screens are still
   hardcoded Chinese. Routing them through `i18n` is follow-up work.
-- `/api/news` now requires a session, since every uncached call costs Serper +
-  OpenAI credits.
 - Some localStorage keys still use the `koubo:` prefix (script drafts, list
   filters). They were left alone deliberately — renaming them would discard
   any in-progress draft.

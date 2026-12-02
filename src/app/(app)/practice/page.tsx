@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { collection, script } from "@/lib/db/schema";
@@ -21,6 +22,7 @@ export default async function PracticePage({
   searchParams: Promise<{ scriptId?: string }>;
 }) {
   const { scriptId: raw } = await searchParams;
+  if (!raw) redirect("/daily?section=content");
   const session = await getServerSession();
   const userId = Number(session?.user.id);
 
@@ -42,5 +44,6 @@ export default async function PracticePage({
     }
   }
 
+  if (!linkedScript) redirect("/daily?section=content");
   return <PracticeStudio linkedScript={linkedScript} />;
 }

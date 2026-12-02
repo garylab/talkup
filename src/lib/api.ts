@@ -1,5 +1,4 @@
 import type {
-  NewsItem,
   RecordingDto,
   RecordingFormat,
   RecordingType,
@@ -7,14 +6,6 @@ import type {
   Topic,
   Transcript,
 } from '@/types';
-
-export type { NewsItem };
-
-export interface NewsResponse {
-  news: NewsItem[];
-  error?: string;
-  message?: string;
-}
 
 export interface TranscribeResponse {
   transcript: Transcript;
@@ -45,19 +36,6 @@ class TalkUpApi {
   async getRandomTopic(topics: string[]): Promise<Topic> {
     const randomIndex = Math.floor(Math.random() * topics.length);
     return { id: String(randomIndex), title: topics[randomIndex] };
-  }
-
-  async getNews(topic: string, language: string, count = 5): Promise<NewsResponse> {
-    try {
-      const response = await fetch(
-        `/api/news?topic=${encodeURIComponent(topic)}&lang=${language}&count=${count}`,
-      );
-      if (!response.ok) throw new Error(`API error: ${response.status}`);
-      return (await response.json()) as NewsResponse;
-    } catch (error) {
-      console.error('Failed to fetch news:', error);
-      return { news: [], error: 'Failed to fetch news' };
-    }
   }
 
   // ===== Recordings (D1 metadata + R2 blobs) =====

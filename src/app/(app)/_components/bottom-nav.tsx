@@ -6,8 +6,7 @@ import {
   CalendarCheck,
   FileText,
   ListMusic,
-  Mic,
-  User,
+  type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useT } from '@/hooks/useT';
@@ -15,7 +14,7 @@ import { useT } from '@/hooks/useT';
 type NavItem = {
   href: string;
   labelKey: string;
-  icon: typeof Mic;
+  icon: LucideIcon;
   matches: (path: string) => boolean;
 };
 
@@ -27,13 +26,7 @@ const ITEMS: NavItem[] = [
     href: '/daily',
     labelKey: 'nav.practice',
     icon: CalendarCheck,
-    matches: startsWith('/daily'),
-  },
-  {
-    href: '/practice',
-    labelKey: 'nav.record',
-    icon: Mic,
-    matches: startsWith('/practice'),
+    matches: path => startsWith('/daily')(path) || startsWith('/practice')(path),
   },
   {
     href: '/scripts',
@@ -48,12 +41,6 @@ const ITEMS: NavItem[] = [
     labelKey: 'nav.recordings',
     icon: ListMusic,
     matches: startsWith('/recordings'),
-  },
-  {
-    href: '/me',
-    labelKey: 'nav.me',
-    icon: User,
-    matches: startsWith('/me'),
   },
 ];
 
@@ -74,6 +61,7 @@ export function BottomNav() {
             <Link
               key={href}
               href={href}
+              aria-current={isActive ? 'page' : undefined}
               className={cn(
                 'flex flex-col items-center justify-center flex-1 h-full gap-0.5 transition-colors relative',
                 isActive ? 'text-white' : 'text-zinc-500',

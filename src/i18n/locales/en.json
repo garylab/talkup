@@ -19,9 +19,15 @@
     "enterTopic": "Enter a custom topic",
     "placeholder": "e.g. My Favorite Memory",
     "use": "Use",
-    "refresh": "Refresh"
+    "refresh": "Refresh",
+    "search": "Search Google",
+    "practice": "Practice with a topic",
+    "organization": "Organizing ideas"
   },
   "recording": {
+    "saving": "Saving…",
+    "again": "Record again",
+    "viewTake": "View this recording",
     "cameraOpening": "Opening camera…",
     "cameraUnavailable": "Camera unavailable. Check camera access.",
     "retryCamera": "Retry",
@@ -60,10 +66,7 @@
     "selectMicrophone": "Select microphone",
     "selectCamera": "Select camera",
     "noDevices": "No devices found",
-    "save": "Save",
-    "newsCount": "News",
-    "newsCountLabel": "Number of news",
-    "newsCountDesc": "How many news articles to show (1-10)"
+    "save": "Save"
   },
   "recordings": {
     "title": "Recordings",
@@ -91,13 +94,6 @@
     "install": "Install App",
     "updateAvailable": "A new version is available!",
     "update": "Update"
-  },
-  "news": {
-    "title": "Related News",
-    "relatedTo": "News related to",
-    "loading": "Loading news...",
-    "noNews": "No related news found",
-    "tryAgain": "Please try again later"
   },
   "analysis": {
     "title": "Speech Analysis",

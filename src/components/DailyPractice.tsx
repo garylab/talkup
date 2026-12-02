@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { ChevronDown, ChevronUp, Check, RotateCcw, Play, Pause } from 'lucide-react';
+import Link from 'next/link';
+import { UserRound, Mic, ChevronDown, ChevronUp, Check, RotateCcw, Play, Pause } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 
@@ -249,6 +250,7 @@ export function DailyPractice({ t }: DailyPracticeProps) {
             <h1 className="text-xl font-bold">每日口语训练</h1>
             <p className="text-sm text-zinc-400 mt-0.5">55 min · {todayKey}</p>
           </div>
+          <div className="flex items-center gap-1">
           <button
             onClick={resetToday}
             className="p-2 rounded-full hover:bg-white/10 transition-colors"
@@ -256,6 +258,10 @@ export function DailyPractice({ t }: DailyPracticeProps) {
           >
             <RotateCcw className="w-5 h-5 text-zinc-400" />
           </button>
+          <Link href="/me" aria-label={t('nav.me')} className="rounded-full p-2 hover:bg-white/10">
+            <UserRound className="h-5 w-5" />
+          </Link>
+          </div>
         </div>
 
         {/* Progress bar */}
@@ -365,6 +371,12 @@ export function DailyPractice({ t }: DailyPracticeProps) {
                   )}
                 </div>
               </div>
+
+              {item.id === 'content' && (
+                <Link href="/daily?section=content" className="mx-4 mb-4 inline-flex items-center gap-2 rounded-full bg-rose-500 px-4 py-2 text-sm font-semibold text-white">
+                  <Mic className="h-4 w-4" />{t('topic.practice')}
+                </Link>
+              )}
 
               {/* Expanded details */}
               {isExpanded && (

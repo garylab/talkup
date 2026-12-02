@@ -6,7 +6,7 @@
   "nav": {
     "home": "首页",
     "practice": "练习",
-    "recordings": "录音",
+    "recordings": "录制记录",
     "settings": "设置",
     "record": "录制",
     "scripts": "稿件",
@@ -19,9 +19,15 @@
     "enterTopic": "输入自定义话题",
     "placeholder": "例如：我最喜欢的回忆",
     "use": "使用",
-    "refresh": "刷新"
+    "refresh": "刷新",
+    "search": "搜 Google",
+    "practice": "主题口播练习",
+    "organization": "内容组织"
   },
   "recording": {
+    "saving": "正在保存…",
+    "again": "再录一遍",
+    "viewTake": "查看这次录制",
     "cameraOpening": "正在打开摄像头…",
     "cameraUnavailable": "无法打开摄像头，请检查相机权限。",
     "retryCamera": "重试",
@@ -60,10 +66,7 @@
     "selectMicrophone": "选择麦克风",
     "selectCamera": "选择摄像头",
     "noDevices": "未找到设备",
-    "save": "保存",
-    "newsCount": "新闻",
-    "newsCountLabel": "新闻数量",
-    "newsCountDesc": "显示多少条新闻 (1-10)"
+    "save": "保存"
   },
   "recordings": {
     "title": "录音列表",
@@ -91,13 +94,6 @@
     "install": "安装应用",
     "updateAvailable": "发现新版本！",
     "update": "更新"
-  },
-  "news": {
-    "title": "相关新闻",
-    "relatedTo": "相关新闻",
-    "loading": "加载中...",
-    "noNews": "暂无相关新闻",
-    "tryAgain": "请稍后再试"
   },
   "analysis": {
     "title": "语音分析",

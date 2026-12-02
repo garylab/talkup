@@ -4,7 +4,7 @@ import { SettingsView } from '@/components/SettingsView';
 import { usePWAInstall } from '@/hooks/usePWAInstall';
 import { useT } from '@/hooks/useT';
 
-/** TalkUp's device settings (language, news count, PWA install) on the Me tab. */
+/** TalkUp's device settings (language, cloud sync, PWA install) on the Me tab. */
 export function TalkUpSettings() {
   const { locale, t } = useT();
   const { isInstallable, isInstalled, install } = usePWAInstall();

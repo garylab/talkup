@@ -1,10 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Globe, ChevronRight, Check, Info, Download, Newspaper } from 'lucide-react';
+import { Globe, ChevronRight, Check, Info, Download } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Locale, locales, localeNames, localeFlags } from '@/i18n';
-import { useSettings } from '@/hooks/useSettings';
 import { useLocale } from '@/hooks/useLocale';
 
 import { connection, setSyncMode, syncMode, syncModes, type SyncMode } from '@/lib/recording-sync';
@@ -18,7 +17,6 @@ interface SettingsViewProps {
 }
 
 export function SettingsView({ locale, isInstallable, isInstalled, onInstall, t }: SettingsViewProps) {
-  const { settings, setNewsCount } = useSettings();
   const { locale: storedLocale, setLocale } = useLocale(locale);
   
   // Check if iOS Safari (for manual install instructions)
@@ -74,35 +72,6 @@ export function SettingsView({ locale, isInstallable, isInstalled, onInstall, t 
           <p className="mt-2 text-xs text-zinc-400">{t('settings.networkUnknown')}</p>
         )}
       </fieldset>
-
-      {/* News Count Section */}
-      <div className="mb-6">
-        <h3 className="section-title mb-3">{t('settings.newsCount')}</h3>
-        <div className="surface px-4 py-4">
-          <div className="flex items-center gap-3 mb-3">
-            <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-amber-500/20">
-              <Newspaper className="w-5 h-5 text-amber-400" />
-            </div>
-            <div className="flex-1">
-              <p className="font-medium">{t('settings.newsCountLabel')}</p>
-              <p className="text-xs text-zinc-500">{t('settings.newsCountDesc')}</p>
-            </div>
-            <span className="text-lg font-semibold text-white w-8 text-center">{settings.newsCount ?? 5}</span>
-          </div>
-          <input
-            type="range"
-            min="1"
-            max="10"
-            value={settings.newsCount ?? 5}
-            onChange={(e) => setNewsCount(parseInt(e.target.value))}
-            className="w-full h-2 bg-zinc-700 rounded-full appearance-none cursor-pointer accent-amber-500"
-          />
-          <div className="flex justify-between text-xs text-zinc-500 mt-1">
-            <span>1</span>
-            <span>10</span>
-          </div>
-        </div>
-      </div>
 
       {/* Language Section */}
       <div className="mb-6">

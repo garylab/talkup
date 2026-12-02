@@ -1,7 +1,6 @@
 import "server-only";
 import { openaiChat } from "./ai";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
-import { LANGUAGE_CONFIG } from "./news";
 import type {
   SpeechAnalysis,
   Transcript,
@@ -205,7 +204,7 @@ async function analyzeSpeech(
   topic: string | null,
   language: string,
 ): Promise<Pick<SpeechAnalysis, "score" | "strengths" | "improvements" | "summary">> {
-  const config = LANGUAGE_CONFIG[language] || LANGUAGE_CONFIG.en;
+  const languageName = language === "zh" ? "Chinese" : "English";
 
   const prompt = `You are an expert speech coach. Analyze this speech and provide focused, actionable feedback.
 
@@ -215,7 +214,7 @@ Duration: ${Math.round(transcript.duration)} seconds
 Transcript:
 ${transcript.fullText}
 
-OUTPUT LANGUAGE: ${config.name} (All output MUST be in this language)
+OUTPUT LANGUAGE: ${languageName} (All output MUST be in this language)
 
 Respond with ONLY valid JSON (no markdown):
 {
