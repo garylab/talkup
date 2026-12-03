@@ -1,3 +1,4 @@
+import { MEDIA_PART_BYTES } from "./upload-size";
 import type {
   RecordingDto,
   RecordingFormat,
@@ -59,7 +60,35 @@ class TalkUpApi {
 
   /** Step 2: stream the blob itself into R2. */
   async uploadRecordingMedia(id: string, blob: Blob, signal?: AbortSignal): Promise<void> {
-    const response = await fetch(`/api/recordings/${id}/media`, {
+    const url = `/api/recordings/${id}/media`;
+    const partSize = MEDIA_PART_BYTES;
+    if (blob.size > 2 * partSize) {
+      const control = (body: object, requestSignal?: AbortSignal) => fetch(url, {
+        method: 'POST', signal: requestSignal, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const start = await control({ action: 'start' }, signal);
+      if (!start.ok) await parseError(start, 'Failed to start upload');
+      const { uploadId } = await start.json() as { uploadId: string };
+      const parts: { partNumber: number; etag: string }[] = [];
+      try {
+        for (let offset = 0; offset < blob.size; offset += partSize) {
+          const query = new URLSearchParams({ uploadId, part: String(parts.length + 1) });
+          const part = await fetch(`${url}?${query}`, {
+            method: 'PUT', signal, body: blob.slice(offset, offset + partSize),
+          });
+          if (!part.ok) await parseError(part, 'Failed to upload part');
+          parts.push(await part.json() as { partNumber: number; etag: string });
+        }
+        const complete = await control({ action: 'complete', uploadId, parts }, signal);
+        if (!complete.ok) await parseError(complete, 'Failed to complete upload');
+      } catch (err) {
+        await control({ action: 'abort', uploadId }).catch(() => {});
+        throw err;
+      }
+      return;
+    }
+    const response = await fetch(url, {
       method: 'PUT',
       signal,
       headers: { 'Content-Type': blob.type || 'application/octet-stream' },

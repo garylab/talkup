@@ -9,6 +9,7 @@ import { useRecordings } from '@/hooks/useRecordings';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { useT } from '@/hooks/useT';
 import { getTopics } from '@/i18n';
+import type { VideoProfile } from '@/lib/video-profile';
 import type { RecordingType } from '@/types';
 
 interface LinkedScript {
@@ -95,10 +96,10 @@ export function PracticeStudio({
   }, [recorder.recordingType]);
 
   const handleStart = useCallback(
-    (type: RecordingType, audioDeviceId?: string, videoDeviceId?: string) => {
+    (type: RecordingType, audioDeviceId?: string, facingMode?: string, profile?: VideoProfile) => {
       setSavedId(null);
       recordingTypeRef.current = type;
-      recorder.startRecording(type, audioDeviceId, videoDeviceId);
+      recorder.startRecording(type, audioDeviceId, facingMode, profile);
     },
     [recorder],
   );

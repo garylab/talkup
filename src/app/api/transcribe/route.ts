@@ -1,3 +1,5 @@
+import { BlobSource } from "mediabunny";
+import { extractVideoAudio } from "@/lib/video-audio";
 import { jsonError, requireUserId } from "@/lib/api-helpers";
 import { transcribeAndAnalyze, MAX_TRANSCRIPTION_BYTES, TRANSCRIPTION_SIZE_ERROR } from "@/lib/speech";
 
@@ -28,11 +30,14 @@ export async function POST(req: Request) {
       );
     }
 
-    if (mediaFile.size > MAX_TRANSCRIPTION_BYTES) {
+    const audio = mediaFile.type.startsWith("video/")
+      ? await extractVideoAudio(new BlobSource(mediaFile), MAX_TRANSCRIPTION_BYTES)
+      : mediaFile;
+    if (audio.size > MAX_TRANSCRIPTION_BYTES) {
       return Response.json({ error: TRANSCRIPTION_SIZE_ERROR }, { status: 413 });
     }
     const result = await transcribeAndAnalyze(
-      mediaFile,
+      audio,
       topic,
       language,
     );

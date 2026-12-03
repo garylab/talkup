@@ -3,11 +3,13 @@ import { eq } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { recording } from "@/lib/db/schema";
 import {
+  HttpError,
   jsonError,
   parseId,
   requireRecording,
   requireUserId,
 } from "@/lib/api-helpers";
+import { recordingSource, extractVideoAudio } from "@/lib/video-audio";
 import { mediaBucket, mimeFor } from "@/lib/media";
 import { toRecordingDto } from "@/lib/recordings";
 import { transcribeAndAnalyze, MAX_TRANSCRIPTION_BYTES, TRANSCRIPTION_SIZE_ERROR } from "@/lib/speech";
@@ -54,13 +56,21 @@ export async function POST(
       .where(eq(recording.id, id));
 
     try {
-      const object = await mediaBucket().get(row.mediaKey);
-      if (!object) throw new Error("Media object missing from storage");
-
-      if (object.size > MAX_TRANSCRIPTION_BYTES) throw new Error(TRANSCRIPTION_SIZE_ERROR);
-      const file = new File([await object.blob()], `recording.${row.format}`, {
-        type: row.mimeType || mimeFor(row.mediaType, row.format),
-      });
+      const bucket = mediaBucket();
+      let file: File;
+      if (row.mediaType === "video") {
+        const object = await bucket.head(row.mediaKey);
+        if (!object) throw new Error("Media object missing from storage");
+        file = await extractVideoAudio(recordingSource(bucket, row.mediaKey, object), MAX_TRANSCRIPTION_BYTES);
+      } else {
+        const object = await bucket.get(row.mediaKey);
+        if (!object) throw new Error("Media object missing from storage");
+        if (object.size > MAX_TRANSCRIPTION_BYTES) throw new HttpError(413, TRANSCRIPTION_SIZE_ERROR);
+        file = new File([await object.blob()], `recording.${row.format}`, {
+          type: row.mimeType || mimeFor(row.mediaType, row.format),
+        });
+      }
+      if (file.size > MAX_TRANSCRIPTION_BYTES) throw new HttpError(413, TRANSCRIPTION_SIZE_ERROR);
       const { transcript, analysis } = await transcribeAndAnalyze(
         file,
         row.topic,
@@ -96,7 +106,7 @@ export async function POST(
         })
         .where(eq(recording.id, id));
       revalidatePath("/recordings");
-      return Response.json({ error: message }, { status: message === TRANSCRIPTION_SIZE_ERROR ? 413 : 500 });
+      return Response.json({ error: message }, { status: err instanceof HttpError ? err.status : 500 });
     }
   } catch (err) {
     return jsonError(err);

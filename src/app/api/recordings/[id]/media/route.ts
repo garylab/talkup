@@ -3,11 +3,13 @@ import { eq } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { recording } from "@/lib/db/schema";
 import {
+  HttpError,
   jsonError,
   parseId,
   requireRecording,
   requireUserId,
 } from "@/lib/api-helpers";
+import { MEDIA_PART_BYTES } from "@/lib/upload-size";
 import { mediaBucket, mediaKey, mimeFor } from "@/lib/media";
 
 export const runtime = "nodejs";
@@ -38,32 +40,76 @@ export async function PUT(
       row.mimeType ||
       mimeFor(row.mediaType, row.format);
 
-    const size = Number(req.headers.get("content-length") ?? row.sizeBytes);
+    const url = new URL(req.url);
+    const uploadId = url.searchParams.get("uploadId");
+    const bucket = mediaBucket();
+    const partNumber = Number(url.searchParams.get("part"));
+    const expectedSize = uploadId
+      ? Math.min(MEDIA_PART_BYTES, row.sizeBytes - (partNumber - 1) * MEDIA_PART_BYTES)
+      : row.sizeBytes;
+    const size = Number(req.headers.get("content-length") ?? expectedSize);
     if (!Number.isSafeInteger(size) || size <= 0) {
-      return Response.json({ error: "Missing or invalid media size" }, { status: 400 });
+      throw new HttpError(400, "Missing or invalid media size");
     }
-    // Next wraps the incoming body, losing the length information R2 needs.
     const stream = new FixedLengthStream(size);
+    if (uploadId) {
+      if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > 10000 || size !== expectedSize) {
+        throw new HttpError(400, "Invalid upload part");
+      }
+      const upload = bucket.resumeMultipartUpload(key, uploadId);
+      const [part] = await Promise.all([
+        upload.uploadPart(partNumber, stream.readable), req.body.pipeTo(stream.writable),
+      ]);
+      return Response.json(part);
+    }
     const [object] = await Promise.all([
-      mediaBucket().put(key, stream.readable, { httpMetadata: { contentType } }),
+      bucket.put(key, stream.readable, { httpMetadata: { contentType } }),
       req.body.pipeTo(stream.writable),
     ]);
+    return await finishUpload(id, key, object.size, contentType);
+  } catch (err) {
+    return jsonError(err);
+  }
+}
 
-    const db = getDb();
-    const [updated] = await db
-      .update(recording)
-      .set({
-        mediaKey: key,
-        // Trust R2's byte count over the client-reported size.
-        sizeBytes: object?.size ?? row.sizeBytes,
-        mimeType: contentType,
-        updatedAt: new Date(),
-      })
-      .where(eq(recording.id, id))
-      .returning();
+async function finishUpload(id: number, key: string, size: number, mimeType: string) {
+  await getDb().update(recording)
+    .set({ mediaKey: key, sizeBytes: size, mimeType, updatedAt: new Date() })
+    .where(eq(recording.id, id));
+  revalidatePath("/recordings");
+  return Response.json({ ok: true, size });
+}
 
-    revalidatePath("/recordings");
-    return Response.json({ ok: true, size: updated.sizeBytes });
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const id = parseId((await params).id);
+    const userId = await requireUserId();
+    const row = await requireRecording(id, userId);
+    const key = mediaKey(userId, id, row.format);
+    const bucket = mediaBucket();
+    const contentType = row.mimeType || mimeFor(row.mediaType, row.format);
+    const { action, uploadId, parts } = await req.json() as {
+      action: string; uploadId?: string; parts?: R2UploadedPart[];
+    };
+    if (action === "start") {
+      const upload = await bucket.createMultipartUpload(key, { httpMetadata: { contentType } });
+      return Response.json({ uploadId: upload.uploadId });
+    }
+    if (!uploadId) throw new HttpError(400, "Missing upload id");
+    const upload = bucket.resumeMultipartUpload(key, uploadId);
+    if (action === "abort") {
+      await upload.abort();
+      return new Response(null, { status: 204 });
+    }
+    if (action !== "complete" || !Array.isArray(parts) || !parts.length) {
+      throw new HttpError(400, "Invalid upload completion");
+    }
+    if (parts.length !== Math.ceil(row.sizeBytes / MEDIA_PART_BYTES)
+        || parts.some((part, index) => part.partNumber !== index + 1)) {
+      throw new HttpError(400, "Incomplete upload");
+    }
+    const object = await upload.complete(parts);
+    return await finishUpload(id, key, object.size, contentType);
   } catch (err) {
     return jsonError(err);
   }

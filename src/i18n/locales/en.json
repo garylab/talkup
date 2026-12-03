@@ -41,7 +41,14 @@
     "rec": "REC",
     "paused": "PAUSED",
     "video": "Video",
-    "audio": "Audio"
+    "audio": "Audio",
+    "quality": "Quality",
+    "orientation": "Orientation",
+    "practiceVideo": "Practice",
+    "publishVideo": "Publish",
+    "portrait": "Portrait",
+    "landscape": "Landscape",
+    "sizeEstimate": "≈ {size} MB/min"
   },
   "settings": {
     "cloudSync": "Recording uploads",

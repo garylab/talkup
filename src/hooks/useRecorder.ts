@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, useRef, useCallback, useEffect } from 'react';
+import { cameraConstraints, videoProfile, type VideoProfile } from '@/lib/video-profile';
+import { frameCamera } from '@/lib/framed-camera';
 import type { RecordingType } from '@/types';
 
 export type RecorderState = 'idle' | 'recording' | 'paused' | 'stopped';
@@ -20,7 +22,7 @@ interface UseRecorderReturn {
   error: string | null;
   recordingType: RecordingType | null;
   recordingFormat: RecordingFormat | null;
-  startRecording: (type: RecordingType, audioDeviceId?: string, facingMode?: string) => Promise<void>;
+  startRecording: (type: RecordingType, audioDeviceId?: string, facingMode?: string, profile?: VideoProfile) => Promise<void>;
   pauseRecording: () => void;
   resumeRecording: () => void;
   stopRecording: () => void;
@@ -32,9 +34,8 @@ interface UseRecorderReturn {
 function getBestCodec(type: RecordingType): { mimeType: string; format: RecordingFormat } {
   if (type === 'video') {
     // Try MP4/H.264 first (Safari, better iOS compatibility)
-    if (MediaRecorder.isTypeSupported('video/mp4')) {
-      return { mimeType: 'video/mp4', format: 'mp4' };
-    }
+    const h264WithAudio = 'video/mp4;codecs=avc1,mp4a.40.2';
+    if (MediaRecorder.isTypeSupported(h264WithAudio)) return { mimeType: h264WithAudio, format: 'mp4' };
     // Fall back to WebM/VP9 (Chrome, Firefox, Edge)
     if (MediaRecorder.isTypeSupported('video/webm;codecs=vp9')) {
       return { mimeType: 'video/webm;codecs=vp9', format: 'webm' };
@@ -42,6 +43,7 @@ function getBestCodec(type: RecordingType): { mimeType: string; format: Recordin
     if (MediaRecorder.isTypeSupported('video/webm;codecs=vp8')) {
       return { mimeType: 'video/webm;codecs=vp8', format: 'webm' };
     }
+    if (MediaRecorder.isTypeSupported('video/mp4')) return { mimeType: 'video/mp4', format: 'mp4' };
     return { mimeType: 'video/webm', format: 'webm' };
   } else {
     // MPEG-4 Audio Object Type 2 is AAC-LC.
@@ -71,6 +73,9 @@ export function useRecorder({ onDataAvailable, onRecordingComplete }: UseRecorde
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordingStreamRef = useRef<MediaStream | null>(null); // The stream being recorded (don't modify!)
+  const starting = useRef(false);
+  const mounted = useRef(true);
+  const releaseFrame = useRef<(() => void) | null>(null);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const startTimeRef = useRef<number>(0);
   const pausedDurationRef = useRef<number>(0);
@@ -97,7 +102,10 @@ export function useRecorder({ onDataAvailable, onRecordingComplete }: UseRecorde
 
   // Cleanup on unmount only
   useEffect(() => {
+    mounted.current = true;
     return () => {
+      mounted.current = false;
+      releaseFrame.current?.();
       if (timerRef.current) {
         clearInterval(timerRef.current);
       }
@@ -128,7 +136,9 @@ export function useRecorder({ onDataAvailable, onRecordingComplete }: UseRecorde
     }
   }, []);
 
-  const startRecording = useCallback(async (type: RecordingType, audioDeviceId?: string, facingMode?: string) => {
+  const startRecording = useCallback(async (type: RecordingType, audioDeviceId?: string, facingMode?: string, profile = videoProfile('practice', 'portrait')) => {
+    if (starting.current || (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive')) return;
+    starting.current = true;
     try {
       setError(null);
       const chunks: Blob[] = [];
@@ -137,16 +147,12 @@ export function useRecorder({ onDataAvailable, onRecordingComplete }: UseRecorde
       // Use specified microphone or default
       const audioConstraints: MediaTrackConstraints = {};
       if (audioDeviceId) audioConstraints.deviceId = { exact: audioDeviceId };
-      if (type === 'audio') audioConstraints.channelCount = { ideal: 1 };
+      audioConstraints.channelCount = { ideal: 1 };
 
       // Build video constraints with facingMode
       let videoConstraints: MediaTrackConstraints | boolean = false;
       if (type === 'video') {
-        videoConstraints = {
-          facingMode: facingMode || 'user',
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-        };
+        videoConstraints = cameraConstraints(profile, facingMode || 'user');
       }
 
       const constraints: MediaStreamConstraints = {
@@ -156,19 +162,31 @@ export function useRecorder({ onDataAvailable, onRecordingComplete }: UseRecorde
 
       console.log('[useRecorder] Requesting media with constraints:', JSON.stringify(constraints));
       const stream = await navigator.mediaDevices.getUserMedia(constraints);
-      console.log('[useRecorder] Got media stream');
+      if (!mounted.current) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
       
       // Store the recording stream (don't modify this while recording!)
       recordingStreamRef.current = stream;
       // Also use it for preview initially
-      setMediaStream(stream);
+      const framed = type === 'video' ? await frameCamera(stream, profile) : null;
+      if (!mounted.current) {
+        framed?.release();
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      releaseFrame.current = framed?.release ?? null;
+      const capture = framed?.stream ?? stream;
+      setMediaStream(capture);
 
       // Get best codec for this browser (MP4 for Safari, WebM for others)
       const { mimeType, format } = getBestCodec(type);
 
       const options: MediaRecorderOptions = mimeType ? { mimeType } : {};
-      if (type === 'audio') options.audioBitsPerSecond = 64_000;
-      const mediaRecorder = new MediaRecorder(stream, options);
+      options.audioBitsPerSecond = type === 'video' ? profile.audioBitsPerSecond : 64_000;
+      if (type === 'video') options.videoBitsPerSecond = profile.videoBitsPerSecond;
+      const mediaRecorder = new MediaRecorder(capture, options);
       mediaRecorderRef.current = mediaRecorder;
 
       const finalMimeType = mediaRecorder.mimeType || mimeType || `${type}/${format}`;
@@ -183,6 +201,8 @@ export function useRecorder({ onDataAvailable, onRecordingComplete }: UseRecorde
 
       mediaRecorder.onstop = () => {
         const blob = new Blob(chunks, { type: finalMimeType });
+        releaseFrame.current?.();
+        releaseFrame.current = null;
         stream.getTracks().forEach(track => track.stop());
         if (mediaStreamRef.current !== stream) mediaStreamRef.current?.getTracks().forEach(track => track.stop());
         recordingStreamRef.current = null;
@@ -206,9 +226,16 @@ export function useRecorder({ onDataAvailable, onRecordingComplete }: UseRecorde
       pausedDurationRef.current = 0;
       startTimer();
     } catch (err) {
+      releaseFrame.current?.();
+      releaseFrame.current = null;
+      recordingStreamRef.current?.getTracks().forEach(track => track.stop());
+      recordingStreamRef.current = null;
+      setMediaStream(null);
       const message = err instanceof Error ? err.message : 'Failed to start recording';
       setError(message);
       console.error('Recording error:', err);
+    } finally {
+      starting.current = false;
     }
   }, [onDataAvailable, startTimer, stopTimer]);
 

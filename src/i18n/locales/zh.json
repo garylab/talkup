@@ -41,7 +41,14 @@
     "rec": "录制中",
     "paused": "已暂停",
     "video": "视频",
-    "audio": "音频"
+    "audio": "音频",
+    "quality": "画质",
+    "orientation": "画幅",
+    "practiceVideo": "日常练习",
+    "publishVideo": "高清发布",
+    "portrait": "竖屏",
+    "landscape": "横屏",
+    "sizeEstimate": "约 {size} MB/分钟"
   },
   "settings": {
     "cloudSync": "录音和视频云同步",

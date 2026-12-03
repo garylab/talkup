@@ -19,7 +19,7 @@ run server components, auth middleware, or D1 queries.
 - **Cloudflare Vectorize** + Workers AI `@cf/baai/bge-m3` — script similarity
 - **Better Auth** (Google OAuth + email/password)
 - **OpenAI** `gpt-6.2-astra` — speech feedback, script rewriting and titles
-- **OpenAI transcription** (`whisper-1`) — timestamped audio/video transcripts for pacing metrics and Astra feedback (25 MB per file)
+- **OpenAI transcription** (`whisper-1`) — timestamped transcripts for pacing metrics and Astra feedback (25 MB per audio track)
 - **Tailwind 4** (CSS-first; there is no `tailwind.config.js`)
 - PWA: dynamic manifest + an asset-only service worker
 
@@ -79,6 +79,8 @@ Users who recorded before this merge still have recordings in localStorage +
 OPFS. `/recordings` offers a one-time upload prompt (`useRecordingMigration`)
 rather than migrating automatically, since it can be a lot of upload on a
 phone. It is safe to re-run after a partial failure.
+
+Video recording offers 720p/24 fps practice and 1080p/30 fps publishing presets in portrait or landscape. Large recordings upload in parts. Scoring extracts the encoded microphone track from the saved video.
 
 ## Local development
 

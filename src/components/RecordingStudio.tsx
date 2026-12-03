@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { useRef, useEffect, useState, useCallback } from 'react';
 import { Mic, Video, Pause, Play, Square, Plus, Undo2, RefreshCcw, SwitchCamera, Search, ChevronDown } from 'lucide-react';
+import { cameraConstraints, videoProfile, type VideoProfile, type VideoQuality, type VideoOrientation } from '@/lib/video-profile';
+import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { googleTopicSearch } from '@/lib/topic-search';
 import { cn, formatDuration } from '@/lib/utils';
 import { api } from '@/lib/api';
@@ -22,7 +24,7 @@ interface RecordingStudioProps {
   mediaStream: MediaStream | null;
   recordedUrl: string | null;
   error: string | null;
-  onStart: (type: RecordingType, audioDeviceId?: string, videoDeviceId?: string) => void;
+  onStart: (type: RecordingType, audioDeviceId?: string, facingMode?: string, profile?: VideoProfile) => void;
   onPause: () => void;
   onResume: () => void;
   onStop: () => void;
@@ -78,6 +80,9 @@ export function RecordingStudio({
   
   // Settings from localStorage
   const { settings, setRecordMode } = useSettings();
+  const [quality, setQuality] = useLocalStorage<VideoQuality>('talkup-video-quality', 'practice');
+  const [orientation, setOrientation] = useLocalStorage<VideoOrientation>('talkup-video-orientation', 'portrait');
+  const profile = videoProfile(quality, orientation);
   const recordMode = settings.recordMode;
   
   // Wake lock to keep screen on while recording
@@ -143,8 +148,7 @@ export function RecordingStudio({
     async function openCamera() {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: useFrontCamera ? 'user' : 'environment',
-            width: { ideal: 1280 }, height: { ideal: 720 } },
+          video: cameraConstraints(videoProfile(quality, orientation), useFrontCamera ? 'user' : 'environment'),
           audio: false,
         });
         if (cancelled) {
@@ -162,7 +166,7 @@ export function RecordingStudio({
       cancelled = true;
       ownedStream?.getTracks().forEach(track => track.stop());
     };
-  }, [state, recordMode, useFrontCamera, previewAttempt]);
+  }, [state, recordMode, useFrontCamera, previewAttempt, quality, orientation]);
 
   const viewMode = state === 'idle' ? recordMode : recordingType;
   const liveStream = state === 'idle' ? previewStream : mediaStream;
@@ -221,7 +225,7 @@ export function RecordingStudio({
       previewStream.getTracks().forEach(track => track.stop());
       setPreviewStream(null);
     }
-    onStart(recordMode, selectedMicId || undefined, useFrontCamera ? 'user' : 'environment');
+    onStart(recordMode, selectedMicId || undefined, useFrontCamera ? 'user' : 'environment', profile);
   };
 
   const selectedMicLabel = audioDevices.find(d => d.deviceId === selectedMicId)?.label || t('settings.selectMicrophone');
@@ -239,7 +243,7 @@ export function RecordingStudio({
   return (
     <>
       {/* Camera-style full screen layout */}
-      <div className="relative h-full bg-black overflow-hidden">
+      <div className="relative h-full bg-black overflow-hidden [container-type:size]">
         {/* Main viewfinder area - full height */}
         <div className="absolute inset-0 flex items-center justify-center">
           {viewMode === 'video' && !isStopped && (
@@ -248,8 +252,8 @@ export function RecordingStudio({
               autoPlay
               muted
               playsInline
-              className="absolute inset-0 w-full h-full object-cover"
-              style={{ transform: useFrontCamera ? 'scaleX(-1)' : 'none' }}
+              className="object-cover"
+              style={{ width: `min(100cqw, ${100 * profile.width / profile.height}cqh)`, aspectRatio: `${profile.width}/${profile.height}` }}
             />
           )}
 
@@ -490,6 +494,19 @@ export function RecordingStudio({
 
         {/* Bottom controls bar - floating over preview, above navbar */}
         <div className="absolute left-0 right-0 px-4 py-2 z-30" style={{ bottom: 'calc(96px + env(safe-area-inset-bottom, 0px))' }}>
+          {isIdle && recordMode === 'video' && (
+            <div className="mx-auto mb-3 flex flex-wrap items-center justify-center gap-2 text-xs">
+              <select aria-label={t('recording.quality')} value={quality} onChange={e => setQuality(e.target.value as VideoQuality)} className="rounded-lg bg-zinc-800 px-2 py-2">
+                <option value="practice">{t('recording.practiceVideo')} · 720p</option>
+                <option value="publish">{t('recording.publishVideo')} · 1080p</option>
+              </select>
+              <select aria-label={t('recording.orientation')} value={orientation} onChange={e => setOrientation(e.target.value as VideoOrientation)} className="rounded-lg bg-zinc-800 px-2 py-2">
+                <option value="portrait">{t('recording.portrait')} 9:16</option>
+                <option value="landscape">{t('recording.landscape')} 16:9</option>
+              </select>
+              <span className="rounded-md bg-black/70 px-2 py-1">{t('recording.sizeEstimate').replace('{size}', quality === 'publish' ? '61' : '12')}</span>
+            </div>
+          )}
           {/* Idle state controls */}
           {isIdle && (
             <div className="flex items-center justify-center">
