@@ -44,9 +44,9 @@ function getBestCodec(type: RecordingType): { mimeType: string; format: Recordin
     }
     return { mimeType: 'video/webm', format: 'webm' };
   } else {
-    // Audio: Try MP4/AAC first (Safari, iOS compatibility)
-    if (MediaRecorder.isTypeSupported('audio/mp4')) {
-      return { mimeType: 'audio/mp4', format: 'mp4' };
+    // MPEG-4 Audio Object Type 2 is AAC-LC.
+    if (MediaRecorder.isTypeSupported('audio/mp4;codecs=mp4a.40.2')) {
+      return { mimeType: 'audio/mp4;codecs=mp4a.40.2', format: 'mp4' };
     }
     // Fall back to WebM/Opus (Chrome, Firefox, Edge)
     if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
@@ -135,10 +135,10 @@ export function useRecorder({ onDataAvailable, onRecordingComplete }: UseRecorde
       setRecordingType(type);
 
       // Use specified microphone or default
-      const audioConstraints: MediaTrackConstraints | boolean = audioDeviceId 
-        ? { deviceId: { exact: audioDeviceId } } 
-        : true;
-      
+      const audioConstraints: MediaTrackConstraints = {};
+      if (audioDeviceId) audioConstraints.deviceId = { exact: audioDeviceId };
+      if (type === 'audio') audioConstraints.channelCount = { ideal: 1 };
+
       // Build video constraints with facingMode
       let videoConstraints: MediaTrackConstraints | boolean = false;
       if (type === 'video') {
@@ -165,13 +165,15 @@ export function useRecorder({ onDataAvailable, onRecordingComplete }: UseRecorde
 
       // Get best codec for this browser (MP4 for Safari, WebM for others)
       const { mimeType, format } = getBestCodec(type);
-      setRecordingFormat(format);
 
       const options: MediaRecorderOptions = mimeType ? { mimeType } : {};
+      if (type === 'audio') options.audioBitsPerSecond = 64_000;
       const mediaRecorder = new MediaRecorder(stream, options);
       mediaRecorderRef.current = mediaRecorder;
 
-      const finalMimeType = mediaRecorder.mimeType || mimeType || 'video/webm';
+      const finalMimeType = mediaRecorder.mimeType || mimeType || `${type}/${format}`;
+      const finalFormat = finalMimeType.includes('mp4') ? 'mp4' : format;
+      setRecordingFormat(finalFormat);
 
       mediaRecorder.ondataavailable = (event) => {
         if (event.data.size > 0) {
@@ -196,7 +198,7 @@ export function useRecorder({ onDataAvailable, onRecordingComplete }: UseRecorde
         setRecordedUrl(url);
         onDataAvailable?.(blob);
         // Auto-save callback with format info
-        onRecordingCompleteRef.current?.(blob, url, finalDurationRef.current, format);
+        onRecordingCompleteRef.current?.(blob, url, finalDurationRef.current, finalFormat);
       };
 
       mediaRecorder.start(1000); // Collect data every second
